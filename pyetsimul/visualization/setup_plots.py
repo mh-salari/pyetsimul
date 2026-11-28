@@ -76,7 +76,8 @@ def plot_setup(
         look_at_targets: Target point or list of target points for each eye
         lights: Optional Light object or list of Light objects with positions
         cameras: Optional Camera object or list of Camera objects
-        cr_3d_lists: List of lists of corneal reflection 3D positions for each eye
+        cr_3d_lists: Per eye and per camera, the points on the cornea that reflect each light toward that
+            camera, ``cr_3d_lists[eye][camera][light]``, as ``prepare_eye_data_for_plots`` returns them
         ref_bounds: Optional reference bounds dict with 'x', 'y', 'z' keys
         calib_points: Optional calibration points in world coordinates, drawn where they are as black x markers
         screen: Optional screen geometry to draw the screen border
@@ -237,16 +238,15 @@ def plot_setup(
 
     # Add corneal reflections if provided
     if cr_3d_lists is not None:
-        for eye_idx, cr_3d_list in enumerate(cr_3d_lists):
-            if cr_3d_list is not None:
-                _plot_corneal_reflections_for_eye(ax1, config, cr_3d_list, eye_idx, lights)
+        for eye_idx, cr_3d_per_camera in enumerate(cr_3d_lists):
+            _plot_corneal_reflections_for_eye(ax1, config, cr_3d_per_camera, eye_idx, lights, cameras)
 
     # 3D plot formatting
     ax1.set_xlabel("X (mm)")
     ax1.set_ylabel("Y (mm)")
     ax1.set_zlabel("Z (mm)")
     ax1.set_title("Eye Tracking Setup")
-    ax1.legend(**config.layout.legend_upper_left, fontsize=config.fonts.annotation)
+    ax1.legend(**config.layout.legend_outside_left, fontsize=config.fonts.annotation)
 
     # Format axes as integers for readability (values already in mm)
     ax1.xaxis.set_major_formatter(ticker.FuncFormatter(lambda x, _: f"{x:.0f}"))
@@ -398,11 +398,24 @@ def plot_axis(
 
 
 def _plot_corneal_reflections_for_eye(
-    ax: "Axes", config: PlotConfig, cr_3d_list: list[Position3D], eye_idx: int, lights: list[Light] | Light | None
+    ax: "Axes",
+    config: PlotConfig,
+    cr_3d_per_camera: list[list[Position3D | None]],
+    eye_idx: int,
+    lights: list[Light] | Light | None,
+    cameras: list[Camera] | None,
 ) -> None:
-    """Plot corneal reflections and light rays for a single eye."""
-    for cr_idx, cr_3d in enumerate(cr_3d_list):
-        if cr_3d is not None:
+    """Plot, for one eye, the corneal reflection of each light toward each camera, with the light's path to it.
+
+    Each point has the colour of its light. A dashed line runs from the light to the point and a dotted line from
+    the point to the camera that sees it, so the glints of different cameras can be told apart.
+    """
+    if lights is not None and not isinstance(lights, list):
+        lights = [lights]
+    for cam_idx, cr_3d_list in enumerate(cr_3d_per_camera):
+        for cr_idx, cr_3d in enumerate(cr_3d_list):
+            if cr_3d is None:
+                continue
             color = config.colors.lights[cr_idx % len(config.colors.lights)]
             ax.scatter(
                 cr_3d.x,
@@ -413,19 +426,27 @@ def _plot_corneal_reflections_for_eye(
                 marker="o",
                 edgecolor=config.colors.rotation_center,
                 linewidth=config.lines.standard_lines,
-                label=f"Eye {eye_idx + 1} CR {cr_idx + 1}",
+                label=f"Eye {eye_idx + 1}, light {cr_idx + 1} -> camera {cam_idx + 1}",
             )
-
-            # Draw light ray paths if lights provided
             if lights and cr_idx < len(lights):
-                light = lights[cr_idx]
-                light_pos = light.position
+                light_pos = lights[cr_idx].position
                 ax.plot(
                     [light_pos.x, cr_3d.x],
                     [light_pos.y, cr_3d.y],
                     [light_pos.z, cr_3d.z],
                     color=color,
                     linestyle=config.lines.dashed,
+                    linewidth=config.lines.standard_lines,
+                    alpha=config.lines.background_alpha,
+                )
+            if cameras and cam_idx < len(cameras):
+                camera_pos = cameras[cam_idx].position
+                ax.plot(
+                    [cr_3d.x, camera_pos.x],
+                    [cr_3d.y, camera_pos.y],
+                    [cr_3d.z, camera_pos.z],
+                    color=color,
+                    linestyle=config.lines.dotted,
                     linewidth=config.lines.standard_lines,
                     alpha=config.lines.background_alpha,
                 )

@@ -44,8 +44,8 @@ def prepare_eye_data_for_plots(
         dict: Contains eyes_data list, camera_images list, and cr_3d_lists for plotting. There is one camera
             image per camera: the image of the first eye, with the pupils and glints of every eye attached
             as ``pupil_boundaries``, ``pupil_centers`` and ``corneal_reflections_per_eye``. ``cr_3d_lists``
-            holds, per eye, the points on the cornea that reflect each light toward the first camera, for the
-            3D view.
+            holds, per eye and per camera, the points on the cornea that reflect each light toward that camera,
+            for the 3D view: ``cr_3d_lists[eye][camera][light]``.
 
     """
     # Convert single objects to lists
@@ -75,13 +75,11 @@ def prepare_eye_data_for_plots(
         eye_data = _prepare_single_eye_data(eye, target)
         eyes_data.append(eye_data)
 
-        # Find corneal reflections for this eye (only if cameras available)
-        cr_3d_list = []
+        # The point on the cornea that reflects each light toward each camera (only if cameras available)
+        cr_3d_per_camera = []
         if lights is not None and cameras:
-            for light in lights:
-                cr_result = eye.find_cr(light, cameras[0])
-                cr_3d_list.append(cr_result)
-        cr_3d_lists.append(cr_3d_list)
+            cr_3d_per_camera = [[eye.find_cr(light, camera) for light in lights] for camera in cameras]
+        cr_3d_lists.append(cr_3d_per_camera)
 
     if cameras:
         for camera in cameras:

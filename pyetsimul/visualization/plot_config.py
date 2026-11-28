@@ -101,6 +101,7 @@ class LineConfig:
     # Line styles by meaning
     solid: str = "-"  # Physical boundaries
     dashed: str = "--"  # Conceptual elements (axes, pointing directions)
+    dotted: str = ":"  # Reflected light toward a camera
 
     # Alpha values for visual layering
     primary_alpha: float = 0.9  # Elements that should stand out
@@ -135,12 +136,16 @@ class LayoutConfig:
 
     # Legend positioning
     legend_outside_right: dict[str, str | tuple[float, float]] | None = None
+    legend_outside_left: dict[str, str | tuple[float, float]] | None = None
     legend_upper_left: dict[str, str] | None = None
 
     def __post_init__(self) -> None:
         """Initialize legend positioning dictionaries."""
         if self.legend_outside_right is None:
             self.legend_outside_right = {"bbox_to_anchor": (1.05, 1), "loc": "upper left"}
+
+        if self.legend_outside_left is None:
+            self.legend_outside_left = {"bbox_to_anchor": (0.0, 1.0), "loc": "upper right"}
 
         if self.legend_upper_left is None:
             self.legend_upper_left = {"loc": "upper left"}

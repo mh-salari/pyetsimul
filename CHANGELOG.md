@@ -66,6 +66,12 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   the tracker only lists the failed points, and the polynomial and homography models print how many points they were
   calibrated on. The calibration itself is unchanged.
 
+- **Fixed: the setup plot showed the glints of the first camera only.**
+  Before, with several cameras, `plot_setup` drew the points on the cornea that reflect the lights toward the first
+  camera only. Now it draws them for every camera, each with a dotted line to the camera that sees it.
+  `prepare_eye_data_for_plots` returns `cr_3d_lists` per eye and per camera, as `cr_3d_lists[eye][camera][light]`.
+  Code that builds this list by hand needs the extra camera level.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
