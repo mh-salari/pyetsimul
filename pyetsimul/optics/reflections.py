@@ -403,8 +403,9 @@ def find_corneal_reflection(eye: "Eye", light: "Light", camera: "Camera") -> Pos
 def find_corneal_reflection_simple(eye: "Eye", light: "Light", camera: "Camera") -> Position3D | None:
     """Finds the position of a corneal reflex (simplified).
 
-    Uses paraxial approximation for faster corneal reflex calculation.
-    Based on Morimoto, Amir and Flicker approximation method.
+    Uses the paraxial approximation of Morimoto, Amir and Flickner, as et_simul's eye_find_cr_simple.m does. The
+    corneal reflex is the mirror image of the light in the anterior corneal sphere, about half a corneal radius
+    behind the corneal surface, and the camera images it where it images the glint on the surface.
 
     Args:
         eye: Eye object
@@ -412,7 +413,7 @@ def find_corneal_reflection_simple(eye: "Eye", light: "Light", camera: "Camera")
         camera: Camera object
 
     Returns:
-        Position3D of corneal reflex, or None if not found
+        Position3D of the mirror image, or None if the camera does not see it through the visible cornea
 
     """
     # Get corneal center in world coordinates
@@ -435,8 +436,18 @@ def find_corneal_reflection_simple(eye: "Eye", light: "Light", camera: "Camera")
     # Calculate corneal reflex position
     cr = cc + (light_to_cornea.to_vector3d() * w)
 
-    # Check if point is on visible cornea (within boundaries and not occluded by eyelid)
-    if not eye.point_on_visible_cornea(cr):
+    # The mirror image lies inside the eye, so its visibility is checked where the camera's line of sight to it
+    # crosses the sphere the approximation assumes: there the glint must be on the cornea and not behind the eyelid.
+    line_of_sight = Ray.from_two_points(camera_pos.to_point3d(), cr.to_point3d())
+    surface_hit, _ = intersect_ray_sphere(line_of_sight, cc, eye.cornea.anterior_radius)
+    if not surface_hit.intersects:
+        debug(
+            f"No simplified glint: the camera's line of sight to the image of the light at {light.position} "
+            "misses the cornea"
+        )
+        return None
+    if not eye.point_on_visible_cornea(Position3D.from_point3d(surface_hit.point)):
+        debug(f"No simplified glint: the image of the light at {light.position} is seen off the visible cornea")
         return None
 
     return cr

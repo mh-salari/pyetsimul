@@ -119,6 +119,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   not tilted. Now `cornea.trans` takes these positions to eye-local coordinates and `eye.cornea_trans` to world
   coordinates, and these places use them. The setup plot draws the optical axis from the eyeball centre.
 
+- **Fixed: the simplified glint was checked against the limbus at the wrong point.**
+  `find_corneal_reflection_simple` gives the glint as the mirror image of the light, about half a corneal radius
+  behind the corneal surface, as et_simul does. Before, it checked whether that point was in front of the limbus, as
+  if it were on the surface. So it could keep a glint that the camera sees off the cornea, or drop one that it sees
+  on the cornea; the default eye got no glint at all. Now it checks the point where the camera sees the mirror image
+  on the corneal surface.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

@@ -87,3 +87,38 @@ def test_output_properties() -> None:
     arr = np.array(cr)
     assert arr.shape == (4,)
     assert arr[3] == pytest.approx(1.0)  # Homogeneous coordinate
+
+
+def direction_from_axis(angle_deg: float) -> np.ndarray:
+    """Direction turned from the eye's outward axis (-z) toward +x."""
+    a = np.radians(angle_deg)
+    return np.array([np.sin(a), 0.0, -np.cos(a)])
+
+
+def test_default_eye_has_a_simple_reflex_where_the_traced_glint_is() -> None:
+    """For the default eye, the camera sees the simple reflex within 1 arcsec of the traced glint."""
+    e = Eye()
+    l = Light(position=Position3D(0, 0, -50000))
+    c = Camera()
+    c.trans[0:3, 3] = np.array([30000, 0, -40000])
+
+    cr = find_corneal_reflection_simple(e, l, c)
+    traced = e.find_cr(l, c)
+
+    assert cr is not None
+    assert traced is not None
+    to_simple = np.array(cr)[:3] - c.trans[0:3, 3]
+    to_traced = np.array(traced)[:3] - c.trans[0:3, 3]
+    cos_angle = to_simple @ to_traced / np.linalg.norm(to_simple) / np.linalg.norm(to_traced)
+    assert np.degrees(np.arccos(min(cos_angle, 1.0))) * 3600 < 1.0
+
+
+def test_default_eye_simple_reflex_off_the_cornea() -> None:
+    """A glint whose surface point lies beyond the limbus gives None, as the traced glint does."""
+    e = Eye()
+    l = Light(position=Position3D(*(50000 * direction_from_axis(75.0))))
+    c = Camera()
+    c.trans[0:3, 3] = 50000 * direction_from_axis(45.0)
+
+    assert e.find_cr(l, c) is None
+    assert find_corneal_reflection_simple(e, l, c) is None
