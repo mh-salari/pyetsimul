@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..geometry.listings_law import calculate_eye_rotation
-from ..types import Position3D, RotationMatrix, Vector3D
+from ..types import Position3D, Vector3D
 from .rotation_center import EyeballCenter
 
 if TYPE_CHECKING:
@@ -94,7 +94,12 @@ def look_at_target(eye: "Eye", target_position: Position3D, method: str = "visua
 
     rest_axis = Vector3D.from_array(eye.rest_orientation @ local_axis)
     rest = np.asarray(eye.rest_orientation, dtype=float)
-    origin_for = _origin_for_orientation(eye, target_position)
+    gaze_direction = np.array([
+        target_position.x - eye.placement.x,
+        target_position.y - eye.placement.y,
+        target_position.z - eye.placement.z,
+    ])
+    origin_for = origin_for_orientation(eye, gaze_direction)
     torsion = _roll_about_aimed_axis(local_axis, eye.model.torsion_deg) if eye.model.torsion_deg else None
 
     def orientation_facing(direction: Vector3D) -> np.ndarray:
@@ -128,9 +133,7 @@ def look_at_target(eye: "Eye", target_position: Position3D, method: str = "visua
         # that the axis itself passes through the target.
         aimed = orientation_through_target(orientation_facing, rest, axis_point_world, target_position)
     orientation = posed(aimed)
-    eye.orientation = RotationMatrix(orientation, validate_handedness=False)
-    # Write the translation directly so the rest placement (which anchors the rotation centre) is kept.
-    eye.trans[:3, 3] = origin_for(orientation)
+    eye._set_pose(orientation, origin_for(orientation))
 
 
 # ---------------------------------------------------------------------------
@@ -193,8 +196,11 @@ def orientation_through_target(
     )
 
 
-def _origin_for_orientation(eye: "Eye", target_position: Position3D) -> Callable[[np.ndarray], np.ndarray]:
+def origin_for_orientation(eye: "Eye", gaze_direction: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
     """World position of the eye-local origin as a function of the eye orientation.
+
+    ``gaze_direction`` is the world direction the eye looks in. It picks the depth of a rotation centre that
+    depends on the gaze direction; the other rotation centres do not use it.
 
     The eye turns about a centre that is anchored to the rest placement. Unless that centre is the
     eye-local origin itself, the origin shifts as the eye turns.
@@ -204,7 +210,7 @@ def _origin_for_orientation(eye: "Eye", target_position: Position3D) -> Callable
         return _fixed_centre_origin(eye)
     if rotation_center.fick:
         return _fick_origin(eye)
-    return _blended_centre_origin(eye, target_position)
+    return _blended_centre_origin(eye, gaze_direction)
 
 
 def _fixed_centre_origin(eye: "Eye") -> Callable[[np.ndarray], np.ndarray]:
@@ -219,28 +225,20 @@ def _fixed_centre_origin(eye: "Eye") -> Callable[[np.ndarray], np.ndarray]:
     return origin
 
 
-def _horizontal_fraction(eye: "Eye", target_position: Position3D) -> float:
+def _horizontal_fraction(eye: "Eye", gaze_direction: np.ndarray) -> float:
     """Horizontal share of the gaze eccentricity in the eye's rest frame, in ``[0, 1]``.
 
-    The gaze direction (rest placement to target) is expressed in the rest frame (x right, y up,
+    The gaze direction is expressed in the rest frame (x right, y up,
     -z forward); 1 is a purely horizontal target, 0 a purely vertical one.
     """
     rest = np.asarray(eye.rest_orientation, dtype=float)
-    placement = eye.placement
-    rel = rest.T @ np.array(
-        [
-            target_position.x - placement.x,
-            target_position.y - placement.y,
-            target_position.z - placement.z,
-        ],
-        dtype=float,
-    )
+    rel = rest.T @ np.asarray(gaze_direction, dtype=float)
     horizontal = rel[0] * rel[0]
     denom = horizontal + rel[1] * rel[1]
     return horizontal / denom if denom > 1e-12 else 0.0
 
 
-def _blended_centre_origin(eye: "Eye", target_position: Position3D) -> Callable[[np.ndarray], np.ndarray]:
+def _blended_centre_origin(eye: "Eye", gaze_direction: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
     """Origin of an eye that turns about one rotation centre whose depth depends on the gaze direction.
 
     The centre lies ``depth`` mm behind the corneal apex, where ``depth`` blends the horizontal and
@@ -252,8 +250,8 @@ def _blended_centre_origin(eye: "Eye", target_position: Position3D) -> Callable[
     # Apex depth below the origin: ~axial_length/2 under "center", ~0 under "apex" (origin = apex);
     # offset.z = depth - apex_to_center keeps the pivot depth mm behind the apex under either convention.
     apex_to_center = abs(eye.cornea.get_apex_position().z)
-    horizontal_fraction = _horizontal_fraction(eye, target_position)
-    gaze_rest = rest.T @ (np.array([target_position.x, target_position.y, target_position.z], dtype=float) - placement)
+    horizontal_fraction = _horizontal_fraction(eye, gaze_direction)
+    gaze_rest = rest.T @ np.asarray(gaze_direction, dtype=float)
     depth = eye.model.rotation_center.depth_for(horizontal_fraction, gaze_rest[1])  # gaze_rest[1] >= 0 up, < 0 down
     lateral_x, lateral_y = eye.model.rotation_center.lateral_for(horizontal_fraction, eye.which_eye)
     # Pivot offset in eye-local coordinates: lateral (x nasal-signed, y superior) plus axial (+z deeper).

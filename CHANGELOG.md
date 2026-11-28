@@ -78,6 +78,17 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   instead of across the screen. Now the keys move the target and the eyes across the plane the eye looks at.
   `InteractiveControls` takes `screen_axes` as a required keyword argument; it no longer assumes x and z.
 
+- **Changed: an orientation set by hand turns the eye about its rotation centre and is kept.**
+  The orientation of an eye can be set by hand with `eye.orientation = R`. A real eye rotates
+  around a point inside it, 12 to 15 mm behind the cornea, and `look_at` rotates the eye around that rotation centre.
+  Before, setting the orientation by hand rotated the eye around the front of the cornea instead, so the eyeball
+  ended up where a real eye never goes. The eye also still reported its old target, and the next time it was placed,
+  or its rest orientation or model changed, it turned back to that target and the orientation was lost. Now the eye
+  rotates around its rotation centre into that orientation, drops its target, and keeps the orientation fixed in the
+  world when it is placed again or its rest orientation or model changes. With `hold_fixation=False` it returns to its rest pose
+  instead. `eye.trans` is read-only, so the pose is changed only through these calls. An eye saved with version 6.0.0
+  or earlier does not load.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

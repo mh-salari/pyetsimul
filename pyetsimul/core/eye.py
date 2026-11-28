@@ -19,7 +19,12 @@ from ..types import Direction3D, Point2D, Position3D, PupilData, Ray, RotationMa
 from .cornea import ConicCornea, Cornea, SphericalCornea
 from .default_configs import EyeAnatomyDefaults
 from .eye_model import EyeModel, get_eye_model
-from .eye_operations import axis_point_nearest_origin, look_at_target, orientation_through_target
+from .eye_operations import (
+    axis_point_nearest_origin,
+    look_at_target,
+    orientation_through_target,
+    origin_for_orientation,
+)
 from .eyelid import Eyelid, create_eyelid
 from .off_axis_pupil import OffAxisPupilConfig
 from .pupil import Pupil, RealisticPupilParams, create_pupil, deserialize_pupil
@@ -31,6 +36,8 @@ if TYPE_CHECKING:
     from .light import Light
 
 # Model fields that define a part of the eye. set_model builds the part again when one of them changes.
+# The optical axis in eye-local coordinates: it runs along the negative z-axis.
+_OPTICAL_AXIS_LOCAL = np.array([0.0, 0.0, -1.0])
 _CORNEA_MODEL_FIELDS = frozenset({"cornea", "axial_length"})
 _PUPIL_MODEL_FIELDS = frozenset({"pupil_type", "pupil_boundary_points", "pupil_random_seed", "realistic_pupil_params"})
 
@@ -45,11 +52,13 @@ class Eye:
     Listing's law.
 
     The pose follows from three things: where the eye is placed (``position``), its rest orientation
-    (``set_rest_orientation``, ``set_rest_orientation_at_target``) and the target it looks at
-    (``look_at``). Placing the eye, setting its rest orientation or changing its model (``set_model``)
-    while it looks at a target makes it turn to that target again, so these calls give the same pose in
-    any order. With ``hold_fixation=False`` such a call returns the eye to its rest pose and clears the
-    target instead, and the eye stays at rest until the next ``look_at``.
+    (``set_rest_orientation``, ``set_rest_orientation_at_target``), and either the target it looks at
+    (``look_at``) or an orientation set by hand (``eye.orientation = R``). Placing the eye, setting its
+    rest orientation or changing its model (``set_model``) makes it turn to that target again, or to that
+    orientation again, so these calls give the same pose in any order. With ``hold_fixation=False`` such a
+    call returns the eye to its rest pose and clears the target or orientation instead, and the eye stays
+    at rest until the next ``look_at`` or ``orientation``. The transformation matrix ``trans`` is read-only;
+    the pose is changed only through these calls.
 
     The model is frozen. A parameter of a placed eye is changed with ``set_model``, which builds the parts
     of the eye that the parameter defines again.
@@ -78,7 +87,7 @@ class Eye:
     eyelid: Eyelid | None = field(init=False, default=None)
 
     # Placement and dynamic state, calculated in __post_init__.
-    trans: TransformationMatrix = field(init=False)
+    _trans: TransformationMatrix = field(init=False, repr=False)  # eye-local to world; read through ``trans``
     # Eyelid transform (local→world): follows eye position but keeps a fixed orientation
     eyelid_trans: TransformationMatrix = field(init=False, repr=False)
     _rest_orientation: RotationMatrix = field(init=False)
@@ -89,6 +98,8 @@ class Eye:
     _current_target_point: Position3D | None = field(init=False, default=None)  # Updated by look_at()
     # Method given to that look_at(); None is the model's default.
     _current_look_at_method: str | None = field(init=False, default=None)
+    # Orientation set with ``eye.orientation = R``, kept fixed in the world; None while the eye has a target or rests.
+    _held_orientation: np.ndarray | None = field(init=False, default=None, repr=False)
     # Rest globe-centre placement; the gaze-dependent rotation centre re-pivots about it.
     _placement: Position3D = field(init=False)
     # Offset of the pupil centre set by hand (set_pupil_position, move_pupil_position), eye-local mm. It is
@@ -112,9 +123,9 @@ class Eye:
 
         # Rest pose at the origin. The eyelid transform follows the placement and the rest orientation.
         self._rest_orientation = RotationMatrix.identity()
-        self.trans = TransformationMatrix.from_rotation(self._rest_orientation)
+        self._trans = TransformationMatrix.from_rotation(self._rest_orientation)
         self.eyelid_trans = TransformationMatrix.from_translation_and_rotation(
-            self.trans.get_translation(), self._rest_orientation
+            self._trans.get_translation(), self._rest_orientation
         )
         self._placement = self.position
 
@@ -275,8 +286,33 @@ class Eye:
 
     @orientation.setter
     def orientation(self, value: RotationMatrix) -> None:
-        """Set the eye's current orientation and update transformation matrix."""
-        self.trans[:3, :3] = value
+        """Turn the eye to ``value`` about its rotation centre, as ``look_at`` does, and hold that orientation.
+
+        The eye drops its target. Placing the eye, changing its rest orientation or its model then turns it
+        to the same orientation in the world again; with ``hold_fixation`` off it returns to its rest pose. A
+        rotation centre whose depth depends on the gaze direction takes the direction of the optical axis.
+        """
+        orientation = np.array(value, dtype=float)
+        gaze_direction = orientation @ _OPTICAL_AXIS_LOCAL
+        self._set_pose(orientation, origin_for_orientation(self, gaze_direction)(orientation))
+        self._current_target_point = None
+        self._current_look_at_method = None
+        self._held_orientation = orientation
+
+    @property
+    def trans(self) -> np.ndarray:
+        """The 4x4 transformation from eye-local to world coordinates (read-only).
+
+        The pose is changed with ``position``, ``set_rest_orientation``, ``look_at`` and ``orientation``.
+        """
+        view = self._trans.view()
+        view.flags.writeable = False
+        return view
+
+    def _set_pose(self, orientation: np.ndarray, origin: np.ndarray) -> None:
+        """Write the orientation and the world position of the eye-local origin into the transformation."""
+        self._trans[:3, :3] = orientation
+        self._trans[:3, 3] = origin
 
     def set_rest_orientation(self, value: RotationMatrix) -> None:
         """Set the rest orientation, the reference orientation that ``look_at`` turns the eye from.
@@ -308,17 +344,23 @@ class Eye:
     def _settle_pose(self) -> None:
         """Bring the pose in line with the placement and the rest orientation after one of them changed.
 
-        The eye takes its rest pose. If it was looking at a target and ``hold_fixation`` is on, it then turns
-        to that target again with the method given to its last ``look_at`` (the model's default if none was
-        given); otherwise it has no target afterwards.
+        The eye takes its rest pose. If ``hold_fixation`` is on, an eye that was looking at a target turns to
+        it again with the method given to its last ``look_at`` (the model's default if none was given), and an
+        eye whose orientation was set by hand turns to that orientation again. Otherwise it has no target and
+        no held orientation afterwards.
         """
-        target, method = self._current_target_point, self._current_look_at_method
-        self.trans[:3, :3] = self._rest_orientation
-        self.trans[:3, 3] = [self._placement.x, self._placement.y, self._placement.z]
+        target, method, held = self._current_target_point, self._current_look_at_method, self._held_orientation
+        placement = [self._placement.x, self._placement.y, self._placement.z]
+        self._set_pose(np.asarray(self._rest_orientation, dtype=float), np.array(placement, dtype=float))
         self._current_target_point = None
         self._current_look_at_method = None
-        if target is not None and self.hold_fixation:
+        self._held_orientation = None
+        if not self.hold_fixation:
+            return
+        if target is not None:
             self.look_at(target, method)
+        elif held is not None:
+            self.orientation = held
 
     @property
     def rest_orientation(self) -> RotationMatrix:
@@ -516,7 +558,8 @@ class Eye:
         Mirrors :meth:`EyeModel.copy` at the eye level: keyword overrides are forwarded to a derived
         copy of the model, so the shared named model is never mutated, and the placement, rest
         orientation, which_eye and hold_fixation carry over. Dynamic state -- a changed pupil size, the
-        current gaze target, registered per-size shapes -- is not copied; the result is a freshly built eye.
+        current gaze target or held orientation, registered per-size shapes -- is not copied; the result is a
+        freshly built eye.
         """
         model = self.model.copy(**overrides) if overrides else self.model
         new_eye = Eye(model=model, which_eye=self.which_eye, hold_fixation=self.hold_fixation)
@@ -586,6 +629,7 @@ class Eye:
         # is recorded as given: None stays the model's default, also after the model is changed.
         self._current_target_point = target_position
         self._current_look_at_method = method
+        self._held_orientation = None
 
     def get_pupil(self) -> PupilData:
         """Get pupil boundary points in world coordinates.
@@ -1373,7 +1417,8 @@ class Eye:
             "rest_definition": rest_definition,
             "current_target_point": None if target is None else target.serialize(),
             "current_look_at_method": self._current_look_at_method,
-            "transformation_matrix": self.trans.tolist(),
+            "held_orientation": None if self._held_orientation is None else self._held_orientation.tolist(),
+            "transformation_matrix": self._trans.tolist(),
             "eyelid_transformation_matrix": self.eyelid_trans.tolist(),
             # The eye's own parts
             "cornea": self.cornea.serialize(),
@@ -1414,7 +1459,9 @@ class Eye:
         if data["current_target_point"] is not None:
             eye._current_target_point = Position3D.deserialize(data["current_target_point"])
         eye._current_look_at_method = data["current_look_at_method"]
-        eye.trans = TransformationMatrix(np.array(data["transformation_matrix"]))
+        if data["held_orientation"] is not None:
+            eye._held_orientation = np.array(data["held_orientation"], dtype=float)
+        eye._trans = TransformationMatrix(np.array(data["transformation_matrix"]))
         eye.eyelid_trans = TransformationMatrix(np.array(data["eyelid_transformation_matrix"]))
 
         # The eye's own parts replace the ones built from the model
