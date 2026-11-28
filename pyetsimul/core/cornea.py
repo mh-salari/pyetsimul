@@ -41,12 +41,12 @@ class Cornea(ABC):
 
     # When True, a thin tear film is modelled as a third refracting surface in front of the anterior cornea
     # (air -> tears -> cornea): the anterior shape shifted forward by ``tear_film_thickness`` mm, with
-    # ``tear_refractive_index`` between air and the cornea (Werkmeister et al. 2013, ~5 um thick). Requires
-    # use_posterior_surface. It lowers the anterior surface's outside index from the cornea to the tears,
-    # reducing the corneal magnification of the pupil.
+    # ``tear_refractive_index`` between air and the cornea. Requires use_posterior_surface. It lowers the
+    # anterior surface's outside index from the cornea to the tears, reducing the corneal magnification of
+    # the pupil.
     use_tear_film: bool = False
-    tear_film_thickness: float = 0.005
-    tear_refractive_index: float = 1.336
+    tear_film_thickness: float = CorneaDefaults.TEAR_FILM_THICKNESS
+    tear_refractive_index: float = CorneaDefaults.TEAR_REFRACTIVE_INDEX
 
     # Which corneal point is held at a fixed eye-local depth: the apex or the curvature centre.
     # "apex" fixes the apex at the eye-local origin (z=0), so the eye-local origin IS the corneal apex,

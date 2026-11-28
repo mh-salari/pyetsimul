@@ -39,6 +39,10 @@ class CorneaDefaults:
     CONIC_POSTERIOR_K: float = -0.30
     CONIC_THICKNESS_OFFSET: float = 0.55  # mm
 
+    # Tear film
+    TEAR_FILM_THICKNESS: float = 0.005  # mm (~5 um, Werkmeister et al. 2013)
+    TEAR_REFRACTIVE_INDEX: float = 1.336
+
 
 @dataclass
 class PupilDefaults:
