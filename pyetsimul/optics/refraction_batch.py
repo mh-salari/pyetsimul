@@ -7,9 +7,9 @@ All N object points are solved together as numpy arrays -- a bisection for the i
 Newton step for the out-of-plane (aspheric) and two-surface corrections -- so the whole pupil boundary
 refracts in one pass.
 
-Single-surface variants refract once (air <-> cornea); dual-surface variants refract at both the posterior
-(aqueous -> cornea) and anterior (cornea -> air) surfaces. Both conic and spherical surface shapes are
-supported.
+Single-surface variants refract once (air <-> cornea). ``find_refraction_stack_batch`` refracts through a stack
+of surfaces, such as the posterior and anterior surfaces of a conic or toric cornea and a tear film, and
+``find_refraction_dual_sphere_batch`` through the two surfaces of a spherical cornea.
 
 Inputs are plain numpy: ``camera`` is ``(3,)``, ``objects`` is ``(N, 3)``, surface centres are ``(3,)``.
 Each public function returns ``(points (N, 3), valid (N,))``; rows with no real refraction path hold NaN.
@@ -334,67 +334,6 @@ def refract_rays_inward(
     n_behind = [n_start, *(n_in_front for _surface, n_in_front in stack[:-1])]
     inward = list(zip(reversed(surfaces), reversed(n_behind), strict=True))
     return _trace_stack(directions, origins, inward, stack[-1][1], conic)
-
-
-def find_refraction_dual_conic_batch(
-    camera: np.ndarray,
-    objects: np.ndarray,
-    ant_center: np.ndarray,
-    ant_radius: float,
-    ant_k: float,
-    post_center: np.ndarray,
-    post_radius: float,
-    post_k: float,
-    n_outside: float,
-    n_cornea: float,
-    n_aqueous: float,
-    ant_axx: float = 1.0,
-    ant_ayy: float = 1.0,
-    ant_axy: float = 0.0,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Anterior exit points of the two-surface conic refraction for ``(N, 3)`` object points.
-
-    ``ant_axx``/``ant_ayy``/``ant_axy`` make the anterior surface toric (astigmatic); the defaults keep it
-    rotationally symmetric. The posterior surface stays symmetric.
-    """
-    stack = [
-        ((post_center, post_radius, post_k), n_cornea),
-        ((ant_center, ant_radius, ant_k, ant_axx, ant_ayy, ant_axy), n_outside),
-    ]
-    return _solve_launch(camera, objects, stack, n_aqueous, conic=True)
-
-
-def find_refraction_triple_conic_batch(
-    camera: np.ndarray,
-    objects: np.ndarray,
-    ant_center: np.ndarray,
-    ant_radius: float,
-    ant_k: float,
-    post_center: np.ndarray,
-    post_radius: float,
-    post_k: float,
-    tear_center: np.ndarray,
-    n_outside: float,
-    n_cornea: float,
-    n_aqueous: float,
-    n_tears: float,
-    ant_axx: float = 1.0,
-    ant_ayy: float = 1.0,
-    ant_axy: float = 0.0,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Exit points of the three-surface conic refraction with a tear film, for ``(N, 3)`` object points.
-
-    Surfaces from the aqueous outward: posterior (aqueous -> cornea), anterior (cornea -> tears), and the
-    tear film (tears -> air). The tear surface has the same shape as the anterior with its centre at
-    ``tear_center`` (the anterior centre shifted forward by the tear-film thickness).
-    """
-    shape = (ant_radius, ant_k, ant_axx, ant_ayy, ant_axy)
-    stack = [
-        ((post_center, post_radius, post_k), n_cornea),
-        ((ant_center, *shape), n_tears),
-        ((tear_center, *shape), n_outside),
-    ]
-    return _solve_launch(camera, objects, stack, n_aqueous, conic=True)
 
 
 def find_refraction_dual_sphere_batch(

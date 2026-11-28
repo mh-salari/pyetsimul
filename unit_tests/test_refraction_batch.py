@@ -9,6 +9,7 @@ import numpy as np
 import numpy.testing as npt
 
 from pyetsimul.core.cornea import ConicCornea, SphericalCornea
+from pyetsimul.core.default_configs import EyeAnatomyDefaults
 from pyetsimul.optics import refraction_batch as rb
 from pyetsimul.types import Position3D
 
@@ -79,9 +80,7 @@ def _dual_forward_inverse(conic: bool) -> None:
         post = (_xyz(c.get_posterior_center()), c.posterior_radius, c.posterior_k)
 
         def solve(cam: np.ndarray, obj: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-            return rb.find_refraction_dual_conic_batch(
-                cam, obj, ant[0], ant[1], ant[2], post[0], post[1], post[2], N_AIR, N_CORNEA, N_AQ
-            )
+            return rb.find_refraction_stack_batch(cam, obj, [(post, N_CORNEA), (ant, N_AIR)], N_AQ)
 
     else:
         c = SphericalCornea()
@@ -94,7 +93,7 @@ def _dual_forward_inverse(conic: bool) -> None:
                 cam, obj, ant[0], ant[1], post[0], post[1], N_AIR, N_CORNEA, N_AQ
             )
 
-    pupil_z = c.get_apex_position().z + c.get_corneal_depth()  # pupil plane: behind the cornea, in the aqueous
+    pupil_z = c.get_apex_position().z + EyeAnatomyDefaults.ANTERIOR_CHAMBER_DEPTH  # the pupil plane, in the aqueous
     stack = [(post, N_CORNEA), (ant, N_AIR)]  # object side out: aqueous -> posterior -> cornea -> anterior -> air
     rng = np.random.default_rng(1)
     checked = 0
@@ -115,7 +114,7 @@ def _dual_forward_inverse(conic: bool) -> None:
 
 
 def test_dual_conic_forward_inverse() -> None:
-    """The dual conic solver inverts a known forward ray-trace through both corneal surfaces."""
+    """The stack solver inverts a known forward ray-trace through both conic corneal surfaces."""
     _dual_forward_inverse(conic=True)
 
 
