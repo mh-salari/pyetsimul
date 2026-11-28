@@ -89,6 +89,11 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   instead. `eye.trans` is read-only, so the pose is changed only through these calls. An eye saved with version 6.0.0
   or earlier does not load.
 
+- **Fixed: with a tear film, the glint was the reflection off the cornea instead of off the tear film.**
+  Before, with `use_tear_film=True`, the glint was still found on the front surface of the cornea, 5 µm
+  behind the tear surface, while the refraction of the pupil already went through the tear surface. Now the glint is
+  the reflection off the tear surface.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

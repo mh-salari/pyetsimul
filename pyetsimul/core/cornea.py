@@ -833,11 +833,11 @@ class ConicCornea(Cornea):
     def find_reflection(
         self, light_pos: Position3D, camera_pos: Position3D, eye_transform: TransformationMatrix
     ) -> Point3D | None:
-        """Finds position of a glint on the anterior surface.
+        """Finds position of a glint on the outermost surface: the tear surface with a tear film, else the anterior one.
 
         Transforms light and camera positions into eye-local coordinates where
         the conic axis is aligned with the Z-axis, runs the reflection solver on
-        the anterior surface (toric when the lateral coefficients are not symmetric),
+        the outermost surface (toric when the lateral coefficients are not symmetric),
         then transforms the result back to world coordinates.
         """
         inv_transform = np.linalg.inv(eye_transform)
@@ -854,7 +854,14 @@ class ConicCornea(Cornea):
 
         axx, ayy, axy = self._anterior_lateral_coeffs()
         local_glint = reflections.find_reflection_conic(
-            local_light, local_camera, self.center, self.anterior_radius, self.anterior_k, axx, ayy, axy
+            local_light,
+            local_camera,
+            self._outer_surface_center(),
+            self.anterior_radius,
+            self.anterior_k,
+            axx,
+            ayy,
+            axy,
         )
         if local_glint is None:
             return None
@@ -864,6 +871,16 @@ class ConicCornea(Cornea):
 
         world_glint = eye_transform @ np.array([local_glint.x, local_glint.y, local_glint.z, 1.0])
         return Point3D(world_glint[0], world_glint[1], world_glint[2])
+
+    def _outer_surface_center(self) -> Position3D:
+        """Centre of the outermost surface, the one light reflects off for the glint.
+
+        With a tear film it is the tear surface: the anterior shape shifted forward by the film thickness.
+        Without one it is the anterior surface.
+        """
+        if not self.use_tear_film:
+            return self.center
+        return Position3D(self.center.x, self.center.y, self.center.z - self.tear_film_thickness)  # toward the apex
 
     def _refracting_surfaces(self, n_outside: float, n_cornea: float, n_aqueous: float) -> tuple[list, float]:
         """The refracting surfaces of this cornea in its own frame, for the solvers of ``refraction_batch``.
@@ -882,8 +899,8 @@ class ConicCornea(Cornea):
         posterior = (np.array([pc.x, pc.y, pc.z]), self.posterior_radius, self.posterior_k)
         if not self.use_tear_film:
             return [(posterior, n_cornea), ((center, *anterior_shape), n_outside)], n_aqueous
-        tear_center = center.copy()
-        tear_center[2] -= self.tear_film_thickness  # toward the apex
+        outer = self._outer_surface_center()
+        tear_center = np.array([outer.x, outer.y, outer.z])
         return [
             (posterior, n_cornea),
             ((center, *anterior_shape), self.tear_refractive_index),
