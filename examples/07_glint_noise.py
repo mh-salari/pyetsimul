@@ -18,12 +18,19 @@ from pyetsimul.visualization import plot_camera_view_of_eye
 
 # One glint-noise model per entry; take_image applies it to the corneal reflection.
 NOISE = [
-    ("gaussian 2 px", GlintNoiseConfig(noise_type="gaussian", std=2.0, seed=71), "#1f77b4", "o"),
-    ("uniform 2.5 px", GlintNoiseConfig(noise_type="uniform", std=2.5, seed=71), "#2ca02c", "s"),
-    ("constant +2 px x", GlintNoiseConfig(noise_type="constant_offset", offset_x=2.0, offset_y=0.0), "#9467bd", "^"),
+    ("gaussian 2 px", GlintNoiseConfig(noise_type="gaussian", params={"std": 2.0}, seed=71), "#1f77b4", "o"),
+    ("uniform 2.5 px", GlintNoiseConfig(noise_type="uniform", params={"std": 2.5}, seed=71), "#2ca02c", "s"),
+    (
+        "constant +2 px x",
+        GlintNoiseConfig(noise_type="constant_offset", params={"offset_x": 2.0, "offset_y": 0.0}),
+        "#9467bd",
+        "^",
+    ),
     (
         "correlated bias",
-        GlintNoiseConfig(mean=[1.0, -1.5], covariance=[[3.0, 1.2], [1.2, 2.4]], seed=71),
+        GlintNoiseConfig(
+            noise_type="covariance", params={"mean": [1.0, -1.5], "covariance": [[3.0, 1.2], [1.2, 2.4]]}, seed=71
+        ),
         "#d62728",
         "D",
     ),

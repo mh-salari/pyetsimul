@@ -44,6 +44,16 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   and the eyelid meets the eye a little further forward. `_cornea_depth_default` and `CorneaDefaults.CORNEA_DEPTH`
   are removed.
 
+- **Changed: glint noise is set with a named type and its `params`, and new noise types can be registered.**
+  Before, `GlintNoiseConfig` had one field for each setting of every kind of noise (`std`, `offset_x`, `offset_y`,
+  `mean`, `covariance`), and a setting that did not fit was silently ignored. `GlintNoiseConfig(std=2.0)` without a
+  `noise_type` added no noise at all, and a `noise_type` given together with `mean` and `covariance` was replaced by
+  `"advanced"`. Now the type is always named and its settings go in `params`, for example
+  `GlintNoiseConfig(noise_type="gaussian", params={"std": 2.0})`. The noise with a mean and a covariance is
+  `noise_type="covariance"`. A missing, unknown or unusable setting raises `ValueError` when the config is created.
+  Other noise types can be added with `register_glint_noise`. A camera with glint noise saved with version 6.0.0 or
+  earlier does not load.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
