@@ -21,6 +21,8 @@ _CORNEA = SphericalCornea(
 # eye_make.m places the limbus 3.54 mm behind the apex (Böhme et al. 2008); here it is the width of this
 # cornea at that depth, which scales with the corneal radius like the depth does.
 _CORNEA.limbus_diameter = _CORNEA.diameter_at_depth(3.54)
+# Value from et_simul's eye_make.m (Böhme et al., 2008). The paper does not give this value or its source.
+_CORNEA.thickness = 1.15  # mm
 
 ET_SIMUL = EyeModel(
     cornea=_CORNEA,

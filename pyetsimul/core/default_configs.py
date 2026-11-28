@@ -30,7 +30,7 @@ class CorneaDefaults:
     ANTERIOR_RADIUS: float = 7.98  # mm
     POSTERIOR_RADIUS: float = 6.22  # mm
     REFRACTIVE_INDEX: float = 1.376
-    THICKNESS: float = 1.15  # mm
+    THICKNESS: float = 0.55  # mm, central thickness of the Navarro eye (Escudero-Sanz & Navarro 1999)
     CENTER_TO_ROTATION: float = 10.20  # mm
 
     # Conic model (30-year subject)

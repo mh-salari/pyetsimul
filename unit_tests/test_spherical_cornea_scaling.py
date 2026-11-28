@@ -3,6 +3,7 @@
 import pytest
 
 from pyetsimul.core.cornea import SphericalCornea
+from pyetsimul.core.eye_model import get_eye_model
 from pyetsimul.types import Position3D
 
 # Width of et_simul's 7.98 mm cornea 3.54 mm behind its apex, where eye_make.m puts the limbus.
@@ -17,7 +18,7 @@ def test_default_scaling() -> None:
     assert cornea.get_scale_factor() == pytest.approx(1.0)
     assert cornea.anterior_radius == pytest.approx(7.98)
     assert cornea.posterior_radius == pytest.approx(6.22)
-    assert cornea.thickness == pytest.approx(1.15)
+    assert cornea.thickness == pytest.approx(0.55)
 
 
 def test_custom_radius_scaling() -> None:
@@ -39,7 +40,7 @@ def test_custom_radius_scaling() -> None:
     assert abs(cornea.posterior_radius - expected_posterior) < 1e-9
 
     # Test thickness (should be scaled)
-    expected_thickness = expected_scale * 1.15
+    expected_thickness = expected_scale * 0.55
     assert abs(cornea.thickness - expected_thickness) < 1e-9
 
 
@@ -56,25 +57,25 @@ def test_small_radius_scaling() -> None:
 
     # Test scaled parameters
     expected_posterior = expected_scale * 6.22
-    expected_thickness = expected_scale * 1.15
+    expected_thickness = expected_scale * 0.55
 
     assert abs(cornea.posterior_radius - expected_posterior) < 1e-9
     assert abs(cornea.thickness - expected_thickness) < 1e-9
 
     # Verify specific values for regression testing
     assert abs(cornea.posterior_radius - 5.441) < 0.001  # 5.441mm
-    assert abs(cornea.thickness - 1.006) < 0.001  # 1.006mm
+    assert abs(cornea.thickness - 0.481) < 0.001  # 0.481mm
 
 
 def test_thickness_calculation() -> None:
     """Test that the central thickness is the distance between the two apexes and scales with the radius."""
     default_cornea = SphericalCornea()
-    assert abs(default_cornea.thickness - 1.15) < 1e-9
+    assert abs(default_cornea.thickness - 0.55) < 1e-9
 
     custom_radius = 10
     custom_cornea = SphericalCornea(anterior_radius=custom_radius, scale_with_radius=True)
     scale = custom_radius / 7.98
-    assert abs(custom_cornea.thickness - scale * 1.15) < 1e-9
+    assert abs(custom_cornea.thickness - scale * 0.55) < 1e-9
 
     custom_cornea.thickness = 0.5
     assert abs(custom_cornea.thickness - 0.5) < 1e-9
@@ -90,7 +91,7 @@ def test_posterior_center_scaling() -> None:
     # Calculate expected posterior center
     scale = custom_radius / 7.98
     expected_posterior_radius = scale * 6.22
-    expected_thickness = scale * 1.15
+    expected_thickness = scale * 0.55
     thickness_term = custom_radius - expected_posterior_radius - expected_thickness
 
     # Expected posterior center position
@@ -148,7 +149,7 @@ def test_scaling_consistency() -> None:
 
     # All scaled parameters should use the same scale factor
     expected_posterior = scale * 6.22
-    expected_thickness = scale * 1.15
+    expected_thickness = scale * 0.55
     expected_depth = scale * 3.54
 
     assert abs(cornea.posterior_radius - expected_posterior) < 1e-9
@@ -163,8 +164,9 @@ def test_reference_values() -> None:
     # Check that reference values match Boff and Lincoln [1988] constants
     assert cornea._r_cornea_default == pytest.approx(7.98)
     assert cornea._posterior_radius_default == pytest.approx(6.22)
-    assert cornea._thickness_default == pytest.approx(1.15)
     assert cornea._cornea_center_to_rotation_center_default == pytest.approx(10.20)
+    # The thickness is that of the Navarro eye (Escudero-Sanz & Navarro, 1999)
+    assert cornea._thickness_default == pytest.approx(0.55)
     # The limbus is the white-to-white diameter of Niknahad et al. (2025), as for every cornea model
     assert cornea._limbus_diameter_default == pytest.approx(12.06)
 
@@ -184,7 +186,7 @@ def test_multiple_radii(radius: float) -> None:
 
     # Test that all parameters scale consistently
     assert abs(cornea.posterior_radius - expected_scale * 6.22) < 1e-12
-    assert abs(cornea.thickness - expected_scale * 1.15) < 1e-12
+    assert abs(cornea.thickness - expected_scale * 0.55) < 1e-12
     assert abs(cornea.get_corneal_depth() - expected_scale * 3.54) < 1e-12
 
     # Test anatomical constraint: anterior > posterior
@@ -192,3 +194,8 @@ def test_multiple_radii(radius: float) -> None:
 
     # Test that thickness is positive
     assert cornea.thickness > 0
+
+
+def test_et_simul_keeps_its_thickness() -> None:
+    """The et_simul eye model keeps the 1.15 mm central thickness of et_simul's eye_make.m."""
+    assert get_eye_model("et_simul").cornea.thickness == pytest.approx(1.15)

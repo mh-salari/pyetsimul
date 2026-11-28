@@ -335,7 +335,7 @@ class SphericalCornea(Cornea):
     # values, independent of the corneal radius.
     scale_with_radius: bool = False
 
-    # Reference values for scaling (from Boff and Lincoln [1988])
+    # Reference values, which scale with the anterior radius when scale_with_radius is on
     _posterior_radius_default: float = CorneaDefaults.POSTERIOR_RADIUS
     _thickness_default: float = CorneaDefaults.THICKNESS
     _limbus_diameter_default: float = CorneaDefaults.LIMBUS_DIAMETER

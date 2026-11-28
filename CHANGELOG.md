@@ -94,6 +94,11 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   behind the tear surface, while the refraction of the pupil already went through the tear surface. Now the glint is
   the reflection off the tear surface.
 
+- **Fixed: a spherical cornea was 1.15 mm thick, about twice a real cornea.**
+  Before, `SphericalCornea` took the 1.15 mm central thickness of et_simul by default, while real corneas are about
+  0.55 mm thick. Now its default is 0.55 mm, the thickness of the Navarro eye (Escudero-Sanz & Navarro, 1999). The
+  `et_simul` eye model keeps 1.15 mm.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
