@@ -31,6 +31,8 @@ class Cornea(ABC):
     center_init: InitVar[Position3D | None] = None
     _center: Position3D | None = field(default=None, init=False)
 
+    # How far back the cornea reaches: the depth of the limbus behind the anterior apex, in mm. A reflection or
+    # refraction point counts as on the cornea only in front of it, and the eyelid meets the eye there.
     _cornea_depth_default: float = CorneaDefaults.CORNEA_DEPTH
     _cornea_center_to_rotation_center_default: float = CorneaDefaults.CENTER_TO_ROTATION
 
@@ -396,7 +398,7 @@ class SphericalCornea(Cornea):
         return self.anterior_radius / self._r_cornea_default
 
     def get_corneal_depth(self) -> float:
-        """Calculate the scaled corneal depth for this spherical cornea.
+        """Depth of the limbus behind the anterior apex in mm, scaled from the reference depth.
 
         Returns:
             Corneal depth in mm (scaled from reference depth)
@@ -585,10 +587,7 @@ class ConicCornea(Cornea):
         return Position3D(self.center.x, self.center.y, self.center.z + apex_z)
 
     def get_corneal_depth(self) -> float:
-        """Calculate the corneal depth for conic cornea.
-
-        For consistency with spherical cornea, we use the same reference depth.
-        This ensures that point_within_cornea behaves consistently between models.
+        """Depth of the limbus behind the anterior apex in mm.
 
         Returns:
             Corneal depth in mm

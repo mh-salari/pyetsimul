@@ -21,6 +21,7 @@ ET_SIMUL = EyeModel(
     ),
     axial_length=24.75,  # mm
     n_aqueous_humor=1.336,
+    anterior_chamber_depth=3.54,  # mm, scaled with the corneal radius
     fovea_displacement=True,
     fovea_alpha_deg=6.0,  # horizontal kappa
     fovea_beta_deg=2.0,  # vertical kappa

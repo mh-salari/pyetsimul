@@ -20,10 +20,11 @@ register_eye_model(
             refractive_index=1.3714,
             use_tear_film=True,
             tear_refractive_index=1.3301,
-            _cornea_depth_default=3.9,  # aperture stop 3.9 mm behind the apex
+            _cornea_depth_default=3.9,  # limbus depth behind the apex (mm)
         ),
         axial_length=24.75,
         n_aqueous_humor=1.3315,
+        anterior_chamber_depth=3.9,  # aperture stop 3.9 mm behind the apex
         fovea_displacement=True,
         fovea_alpha_deg=5.45,
         fovea_beta_deg=2.5,

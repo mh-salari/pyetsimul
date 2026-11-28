@@ -616,17 +616,18 @@ class Eye:
         return PupilData(boundary_points=pupil_world)
 
     def get_pupil_position(self) -> Position3D:
-        """Get pupil center position.
-
-        Calculates pupil position based on corneal apex and depth.
+        """Get pupil center position: on the optical axis, the anterior chamber depth behind the corneal apex.
 
         Returns:
             Pupil center position
 
         """
         apex = self.cornea.get_apex_position()
-        corneal_depth = self.cornea.get_corneal_depth()
-        return Position3D(apex.x, apex.y, apex.z + corneal_depth)
+        return Position3D(apex.x, apex.y, apex.z + self.get_anterior_chamber_depth())
+
+    def get_anterior_chamber_depth(self) -> float:
+        """Distance from the corneal apex to the pupil plane in mm, scaled with the corneal radius if the cornea scales."""
+        return self.model.anterior_chamber_depth * self.cornea.get_scale_factor()
 
     def get_pupil_radii(self) -> tuple[float, float]:
         """Get current pupil radii.
@@ -1314,6 +1315,7 @@ class Eye:
             *self._rotation_centre_rows(),
             ["Corneal thickness t (mm)", f"{self.cornea.thickness:.3f}"],
             ["Corneal depth d_c (mm)", f"{self.cornea.get_corneal_depth():.3f}"],
+            ["Anterior chamber depth (mm)", f"{self.get_anterior_chamber_depth():.3f}"],
             ["Refractive index n_cornea", f"{self.cornea.refractive_index:.3f}"],
             ["Refractive index n_aqueous", f"{self.model.n_aqueous_humor:.3f}"],
             ["Fovea α (deg)", f"{self.model.fovea_alpha_deg:.1f}"],

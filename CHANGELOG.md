@@ -18,6 +18,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `CorneaDefaults.THICKNESS_OFFSET` is now `THICKNESS`, and `CONIC_THICKNESS_OFFSET` is now `CONIC_THICKNESS`. Corneas
   saved with version 6.0.0 or earlier do not load.
 
+- **Added: the depth of the pupil can be set on its own, with `EyeModel(anterior_chamber_depth=...)`.**
+  This is the distance from the front of the cornea to the pupil. Before, there was no setting for it: the pupil
+  always sat at the same depth as the edge of the cornea, and moving one moved the other. Now the pupil depth is set
+  by itself, for example `EyeModel(anterior_chamber_depth=3.4)`. By default the pupil sits 3.54 mm behind the front
+  of the cornea, and 3.9 mm in the `gkaModelEye` eye model. Eye models saved with version 6.0.0 or earlier do not
+  load.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

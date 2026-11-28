@@ -15,6 +15,8 @@ class EyeAnatomyDefaults:
     AXIAL_LENGTH: float = 24.75  # mm
     PUPIL_RADIUS: float = 3.0  # mm
     N_AQUEOUS_HUMOR: float = 1.336
+    # Anterior corneal apex to pupil plane; value from et_simul's eye_make.m (Böhme et al. 2008)
+    ANTERIOR_CHAMBER_DEPTH: float = 3.54  # mm
     FOVEA_ALPHA_DEG: float = 6.0  # deg
     FOVEA_BETA_DEG: float = 2.0  # deg
     EYELID_OPENNESS: float = 1.0

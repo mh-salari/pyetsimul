@@ -33,6 +33,9 @@ class EyeModel:
     cornea: SphericalCornea | ConicCornea = field(default_factory=ConicCornea)
     axial_length: float = EyeAnatomyDefaults.AXIAL_LENGTH  # total axial length of the eye (mm)
     n_aqueous_humor: float = EyeAnatomyDefaults.N_AQUEOUS_HUMOR  # index of the medium behind the cornea
+    # Distance on the optical axis from the anterior corneal apex to the pupil plane (mm): the external anterior
+    # chamber depth. With a cornea that has scale_with_radius, it scales with the corneal radius.
+    anterior_chamber_depth: float = EyeAnatomyDefaults.ANTERIOR_CHAMBER_DEPTH
 
     # ---------------------------------------------------------------------------
     # Angle kappa (visual-axis offset from the optical axis; magnitudes, signed per eye side)
