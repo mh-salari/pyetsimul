@@ -8,12 +8,19 @@ gaze conventions -- the *what kind of eye*, separate from the placement and pose
 import copy
 from dataclasses import asdict, dataclass, field, fields, replace
 
+from ..optics.pupil_imaging import MIN_ELLIPSE_POINTS
 from .cornea import ConicCornea, Cornea, SphericalCornea
 from .default_configs import EyeAnatomyDefaults
+from .eye_operations import LOOK_AT_METHODS
 from .off_axis_pupil import OffAxisPupilConfig
 from .pupil import RealisticPupilParams
 from .pupil_decentration import PupilDecentrationConfig
 from .rotation_center import EyeballCenter, RotationCenter, deserialize_rotation_center
+
+PUPIL_TYPES = ("elliptical", "realistic")
+VACUUM_REFRACTIVE_INDEX = 1.0  # no medium has a lower refractive index
+# An axis turned this far from the optical axis lies across it; angle kappa and the pupil tilt stay below it.
+MAX_ANGLE_DEG = 90.0
 
 
 @dataclass(frozen=True)
@@ -92,6 +99,79 @@ class EyeModel:
     # Eyelid
     # ---------------------------------------------------------------------------
     eyelid_enabled: bool = False
+
+    # ---------------------------------------------------------------------------
+    # Validation
+    # ---------------------------------------------------------------------------
+
+    def __post_init__(self) -> None:
+        """Check the model's own fields when it is built.
+
+        Raises:
+            ValueError: If a field has a value no eye can have, or a setting that the model would ignore.
+
+        """
+        self._check_anatomy()
+        self._check_gaze()
+        self._check_pupil()
+
+    def _check_anatomy(self) -> None:
+        """The axial length, the aqueous humor index and the pupil depth must describe a possible eye."""
+        if not self.axial_length > 0:
+            raise ValueError(f"axial_length must be above 0 mm, got {self.axial_length}.")
+        if not self.n_aqueous_humor >= VACUUM_REFRACTIVE_INDEX:
+            raise ValueError(
+                f"n_aqueous_humor is a refractive index and must be at least 1, got {self.n_aqueous_humor}."
+            )
+        depth = self.anterior_chamber_depth * self.cornea.get_scale_factor()
+        if not self.cornea.thickness < depth < self.axial_length:
+            raise ValueError(
+                f"anterior_chamber_depth must place the pupil behind the back of the cornea ({self.cornea.thickness} mm) "
+                f"and in front of the back of the eye ({self.axial_length} mm), got {depth} mm."
+            )
+
+    def _check_gaze(self) -> None:
+        """Angle kappa must stay below 90 degrees, and the look-at method must be a known one."""
+        if not 0 <= self.fovea_alpha_deg < MAX_ANGLE_DEG:
+            raise ValueError(
+                f"fovea_alpha_deg is a magnitude (the sign comes from which eye) and must be at least 0 and below "
+                f"{MAX_ANGLE_DEG} degrees, got {self.fovea_alpha_deg}."
+            )
+        if not -MAX_ANGLE_DEG < self.fovea_beta_deg < MAX_ANGLE_DEG:
+            raise ValueError(
+                f"fovea_beta_deg must be between -{MAX_ANGLE_DEG} and {MAX_ANGLE_DEG} degrees, got {self.fovea_beta_deg}."
+            )
+        if self.look_at_method not in LOOK_AT_METHODS:
+            raise ValueError(f"look_at_method must be one of {LOOK_AT_METHODS}, got {self.look_at_method!r}.")
+
+    def _check_pupil(self) -> None:
+        """The pupil type, size, boundary point count and tilt must be possible, and no setting may go unused."""
+        if self.pupil_type not in PUPIL_TYPES:
+            raise ValueError(f"pupil_type must be one of {PUPIL_TYPES}, got {self.pupil_type!r}.")
+        if not self.default_pupil_diameter > 0:
+            raise ValueError(f"default_pupil_diameter must be above 0 mm, got {self.default_pupil_diameter}.")
+        if self.pupil_boundary_points is not None and not self.pupil_boundary_points >= MIN_ELLIPSE_POINTS:
+            raise ValueError(
+                f"pupil_boundary_points must be at least {MIN_ELLIPSE_POINTS}, the fewest that determine an ellipse, "
+                f"got {self.pupil_boundary_points}."
+            )
+        for name in ("pupil_tilt_x_deg", "pupil_tilt_y_deg"):
+            tilt = getattr(self, name)
+            if not -MAX_ANGLE_DEG < tilt < MAX_ANGLE_DEG:
+                raise ValueError(f"{name} must be between -{MAX_ANGLE_DEG} and {MAX_ANGLE_DEG} degrees, got {tilt}.")
+        realistic_settings = [
+            name for name in ("pupil_random_seed", "realistic_pupil_params") if getattr(self, name) is not None
+        ]
+        if realistic_settings and self.pupil_type != "realistic":
+            raise ValueError(
+                f"{' and '.join(realistic_settings)} only shape a realistic pupil, but pupil_type is "
+                f"{self.pupil_type!r}."
+            )
+        if len(realistic_settings) > 1:
+            raise ValueError(
+                "Give pupil_random_seed or realistic_pupil_params, not both: the parameters already fix the shape "
+                "that the seed would draw."
+            )
 
     def copy(self, **overrides: object) -> "EyeModel":
         """Return a copy of this model with the given fields changed (the model itself is frozen).

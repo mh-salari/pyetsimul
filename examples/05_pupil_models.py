@@ -35,9 +35,11 @@ def make_eye(pupil_type: str) -> Eye:
     """A left PyEtSimul eye with the given pupil model and pupil-size decentration on, looking at the target."""
     # Enabling decentration turns on the Wildenmann 2013 model: the pupil centre shifts as the diameter changes
     # (its direction is eye-specific), which is the physical cause of the PSA.
-    # The seed fixes the shape signature of the realistic pupil, so every run draws the same outline.
+    # The seed fixes the shape signature of the realistic pupil, so every run draws the same outline. The
+    # elliptical pupil has no random shape, so it takes no seed.
+    seed = PUPIL_SEED if pupil_type == "realistic" else None
     model = base.copy(
-        pupil_type=pupil_type, pupil_random_seed=PUPIL_SEED, decentration_config=PupilDecentrationConfig(enabled=True)
+        pupil_type=pupil_type, pupil_random_seed=seed, decentration_config=PupilDecentrationConfig(enabled=True)
     )
     eye = Eye(model=model, which_eye="left")
     eye.position = Position3D(0, 250, 100)  # place the eye in the scene

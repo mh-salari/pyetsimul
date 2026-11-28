@@ -25,6 +25,14 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   of the cornea, and 3.9 mm in the `gkaModelEye` eye model. Eye models saved with version 6.0.0 or earlier do not
   load.
 
+- **Changed: an `EyeModel` with an impossible value raises an error when it is created.**
+  Before, a model accepted any value, and a mistake only showed up later as a crash or as wrong results. Now the
+  model checks its values when it is created, and raises `ValueError` naming the field that is wrong.
+
+- **Changed: a pupil seed or realistic pupil parameters that would be ignored raise an error.**
+  `pupil_random_seed` and `realistic_pupil_params` only affect a realistic pupil. Before, they were silently ignored
+  for an elliptical pupil, and when both were given, the seed was silently ignored. Now both cases raise `ValueError`.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
