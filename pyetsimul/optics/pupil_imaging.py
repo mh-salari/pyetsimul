@@ -429,8 +429,8 @@ def _fit_convex_hull_center(pupil_boundary: np.ndarray) -> Point2D | None:
 def _calculate_center_of_mass(pupil_boundary: np.ndarray, camera_resolution: Point2D) -> Point2D | None:
     """Calculate center of mass from pupil boundary points using binary mask.
 
-    Creates binary mask from boundary polygon and calculates centroid.
-    Falls back to simple centroid if required packages not available.
+    Fills the boundary polygon into a mask of the image and returns the centroid of its pixels, so a pupil that
+    reaches beyond the image edge gives the centroid of its part inside the image.
 
     Args:
         pupil_boundary: 2xN numpy array representing pupil boundary points
@@ -443,23 +443,14 @@ def _calculate_center_of_mass(pupil_boundary: np.ndarray, camera_resolution: Poi
     if pupil_boundary.shape[1] < 3:
         return None
 
-    # Use polygon and ndimage for center of mass calculation
-
     # Convert camera coordinates to image array coordinates
     width, height = int(camera_resolution.x), int(camera_resolution.y)
-
-    # Convert pupil points to array coordinates
     pupil_array_x = pupil_boundary[0, :] + width // 2
     pupil_array_y = pupil_boundary[1, :] + height // 2
 
-    # Clip to valid image bounds
-    pupil_array_x = np.clip(pupil_array_x, 0, width - 1)
-    pupil_array_y = np.clip(pupil_array_y, 0, height - 1)
-
-    # Create binary mask
+    # Fill the polygon; shape= leaves out the pixels outside the image. The corner points are not clipped to the
+    # image first, as that would change the slope of the edges that cross the image border.
     mask = np.zeros((height, width), dtype=bool)
-
-    # Fill polygon defined by pupil boundary
     rr, cc = polygon(pupil_array_y, pupil_array_x, shape=(height, width))
     mask[rr, cc] = True
 

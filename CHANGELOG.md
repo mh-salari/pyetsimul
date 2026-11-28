@@ -54,6 +54,12 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   Other noise types can be added with `register_glint_noise`. A camera with glint noise saved with version 6.0.0 or
   earlier does not load.
 
+- **Fixed: the center-of-mass pupil center was wrong for a pupil that reaches beyond the image edge.**
+  Before, the corners of the pupil outline that lay outside the image were moved onto the image edge before the
+  pupil was filled, which changed the shape of its part inside the image. With `center_method="center_of_mass"`, the
+  center of such a pupil could be off by several pixels. Now the outline keeps its shape, and only the pixels outside
+  the image are left out.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
