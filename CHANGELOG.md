@@ -60,6 +60,12 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   center of such a pupil could be off by several pixels. Now the outline keeps its shape, and only the pixels outside
   the image are left out.
 
+- **Changed: the calibration log reports the points each gaze model used.**
+  Before, after listing the calibration points that failed, the tracker printed "Calibration will proceed with N
+  valid points", also for the Stampe (1993) model, which then raised an error because it needs all nine points. Now
+  the tracker only lists the failed points, and the polynomial and homography models print how many points they were
+  calibrated on. The calibration itself is unchanged.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

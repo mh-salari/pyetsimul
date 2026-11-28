@@ -160,12 +160,13 @@ class PolynomialGazeModel(EyeTracker):
         test_features = self.polynomial_func(0.0, 0.0)
 
         if test_features.uses_different_xy_features:
-            self._calibrate_different_xy(calibration_measurements)
+            n_used = self._calibrate_different_xy(calibration_measurements)
         else:
-            self._calibrate_same_xy(calibration_measurements)
+            n_used = self._calibrate_same_xy(calibration_measurements)
+        info(f"Calibrated on {n_used} of {len(self.calib_points)} calibration points.")
 
-    def _calibrate_same_xy(self, calibration_measurements: list[EyeMeasurement]) -> None:
-        """Calibrate with polynomial using same features for both coordinates.
+    def _calibrate_same_xy(self, calibration_measurements: list[EyeMeasurement]) -> int:
+        """Calibrate with polynomial using same features for both coordinates; return the number of points used.
 
         Uses single polynomial for both X and Y gaze components.
         Features are computed per-glint and concatenated across all available glints.
@@ -184,10 +185,12 @@ class PolynomialGazeModel(EyeTracker):
         # Build feature matrix for all calibration points
         feature_matrix = np.zeros((feature_size, len(self.calib_points)))
 
+        n_used = 0
         for i, measurement in enumerate(calibration_measurements):
             features = self._compute_glint_features(measurement)
             if features is not None:
                 feature_matrix[:, i] = features
+                n_used += 1
 
         # Map 3D calibration points to 2D plane coordinates
         calib_coords_2d = [self.plane_info.extract_2d_coords(pt) for pt in self.calib_points]
@@ -200,9 +203,10 @@ class PolynomialGazeModel(EyeTracker):
         self.algorithm_state.x_coefficients = calibration_matrix[0:1, :].flatten()
         self.algorithm_state.y_coefficients = calibration_matrix[1:2, :].flatten()
         self.algorithm_state.is_calibrated = True
+        return n_used
 
-    def _calibrate_different_xy(self, calibration_measurements: list[EyeMeasurement]) -> None:
-        """Calibrate with polynomial using different features for each coordinate.
+    def _calibrate_different_xy(self, calibration_measurements: list[EyeMeasurement]) -> int:
+        """Calibrate with polynomial using different features for each coordinate; return the number of points used.
 
         Uses independent polynomials for X and Y gaze components.
         Features are computed per-glint and concatenated across all available glints,
@@ -226,12 +230,14 @@ class PolynomialGazeModel(EyeTracker):
         feature_matrix_x = np.zeros((x_feature_size, len(self.calib_points)))
         feature_matrix_y = np.zeros((y_feature_size, len(self.calib_points)))
 
+        n_used = 0
         for i, measurement in enumerate(calibration_measurements):
             result = self._compute_glint_features_different_xy(measurement)
             if result is not None:
                 x_features, y_features = result
                 feature_matrix_x[:, i] = x_features  # X coordinate features
                 feature_matrix_y[:, i] = y_features  # Y coordinate features
+                n_used += 1
 
         # Map 3D calibration points to 2D plane coordinates
         calib_coords_2d = [self.plane_info.extract_2d_coords(pt) for pt in self.calib_points]
@@ -245,6 +251,7 @@ class PolynomialGazeModel(EyeTracker):
         self.algorithm_state.x_coefficients = coeff_x.flatten()
         self.algorithm_state.y_coefficients = coeff_y.flatten()
         self.algorithm_state.is_calibrated = True
+        return n_used
 
     def predict_gaze(self, measurement: EyeMeasurement) -> GazePrediction | None:
         """Predict gaze from pupil-corneal reflection vectors.

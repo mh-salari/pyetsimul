@@ -147,6 +147,7 @@ class HomographyNormalizationGazeModel(EyeTracker):
 
         if len(normalized_pupils) < 4:
             raise ValueError(f"Need at least 4 valid calibration points, got {len(normalized_pupils)}.")
+        info(f"Calibrated on {len(normalized_pupils)} of {len(self.calib_points)} calibration points.")
 
         normalized_pupils_array = np.array(normalized_pupils, dtype=np.float32)
         calib_coords_2d = [self.plane_info.extract_2d_coords(pt) for pt in valid_calib_points]
