@@ -3,9 +3,9 @@
 An eye in PyEtSimul is defined by an immutable EyeModel: its cornea, angle kappa, rotation centre, look-at
 convention and pupil. The named models ("PyEtSimul", "et_simul", "gkaModelEye") are just EyeModels, and you
 build your own the same way by setting any of those fields. This constructs a custom eye field by field (cornea,
-angle kappa, look-at convention, rotation centre); against the built-in PyEtSimul it changes the angle kappa, the
-look-at convention and the rotation centre. It renders the eye, then uses copy() to flatten its cornea and shows
-the render move.
+angle kappa, look-at convention, rotation centre); against the built-in PyEtSimul it changes the conic constant
+of the cornea, the angle kappa, the look-at convention and the rotation centre. It renders the eye, then uses
+copy() to flatten its cornea and shows the render move.
 """
 
 from tabulate import tabulate
@@ -41,15 +41,17 @@ builtin = get_eye_model("PyEtSimul")
 # convention, the rotation centre, angle kappa and the pupil, so a custom eye can differ from PyEtSimul across
 # all of them at once.
 my_custom = EyeModel(
-    cornea=ConicCornea(anterior_radius=7.76, use_posterior_surface=True),  # a two-surface conic cornea
+    # A two-surface conic cornea that flattens faster toward its edge than the default (k = -0.10)
+    cornea=ConicCornea(anterior_radius=7.76, anterior_k=-0.25, use_posterior_surface=True),
     fovea_alpha_deg=4.5,  # horizontal angle kappa (deg)
     fovea_beta_deg=1.5,  # vertical angle kappa (deg)
     look_at_method="line_of_sight",  # aim the fovea-to-pupil axis, vs the default visual_axis
     rotation_center=EyeballCenter(),  # a single fixed pivot, vs the default anatomical Fick centres
 )
 
-# copy() returns a new EyeModel with fields changed (the model is frozen); here flatten the cornea to R = 8.4 mm.
-flatter = my_custom.copy(cornea=ConicCornea(anterior_radius=8.4, use_posterior_surface=True))
+# copy() returns a new EyeModel with fields changed (the model is frozen); here flatten the cornea to R = 8.4 mm,
+# keeping its conic constant.
+flatter = my_custom.copy(cornea=ConicCornea(anterior_radius=8.4, anterior_k=-0.25, use_posterior_surface=True))
 
 # What the custom eye changes, field by field, against the built-in PyEtSimul and the flatter copy.
 ROTATION_DESC = {"RotationCenter": "Fick centres", "EyeballCenter": "eyeball centre"}
@@ -57,6 +59,7 @@ FIELDS = {
     "cornea model": lambda m: type(m.cornea).__name__,
     "posterior surface": lambda m: "yes" if m.cornea.use_posterior_surface else "no",
     "anterior R (mm)": lambda m: f"{m.cornea.anterior_radius:.2f}",
+    "anterior k": lambda m: f"{m.cornea.anterior_k:.2f}",
     "kappa alpha/beta (deg)": lambda m: f"{m.fovea_alpha_deg:.1f} / {m.fovea_beta_deg:.1f}",
     "look-at": lambda m: m.look_at_method,
     "rotation centre": lambda m: ROTATION_DESC.get(type(m.rotation_center).__name__, type(m.rotation_center).__name__),
