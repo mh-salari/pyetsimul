@@ -3,7 +3,7 @@
 Defaults for anatomical and hardware parameters.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 from pyetsimul.log import info
 
@@ -114,32 +114,37 @@ class PupilDecentrationDefaults:
     BASELINE_DIAMETER: float = 4.75  # mm (4.75±0.52 mm at 800 lux)
 
 
-def pprint_anatomical_defaults() -> None:
-    """Print anatomical default values in formatted table."""
-    info("Eye Anatomy:")
-    info(f"  Axial Length: {EyeAnatomyDefaults.AXIAL_LENGTH:.2f} mm")
-    info(f"  Pupil Radius: {EyeAnatomyDefaults.PUPIL_RADIUS:.1f} mm")
-    info(f"  Aqueous Humor n: {EyeAnatomyDefaults.N_AQUEOUS_HUMOR:.3f}")
-    info(f"  Fovea α: {EyeAnatomyDefaults.FOVEA_ALPHA_DEG:.1f}°")
-    info(f"  Fovea β: {EyeAnatomyDefaults.FOVEA_BETA_DEG:.1f}°")
+# ---------------------------------------------------------------------------
+# Printing
+# ---------------------------------------------------------------------------
 
-    info("Cornea:")
-    info(f"  Anterior Radius: {CorneaDefaults.ANTERIOR_RADIUS:.2f} mm")
-    info(f"  Posterior Radius: {CorneaDefaults.POSTERIOR_RADIUS:.2f} mm")
-    info(f"  Refractive Index: {CorneaDefaults.REFRACTIVE_INDEX:.3f}")
-    info(f"  Thickness: {CorneaDefaults.THICKNESS_OFFSET:.2f} mm")
+ANATOMICAL_DEFAULTS = (
+    EyeAnatomyDefaults,
+    CorneaDefaults,
+    PupilDefaults,
+    PupilDecentrationDefaults,
+    EyelidDefaults,
+)
+HARDWARE_DEFAULTS = (CameraDefaults,)
+
+
+def pprint_defaults_class(defaults_class: type) -> None:
+    """Print every field of one defaults class with its value."""
+    info(f"{defaults_class.__name__}:")
+    for field in fields(defaults_class):
+        info(f"  {field.name}: {getattr(defaults_class, field.name)}")
+
+
+def pprint_anatomical_defaults() -> None:
+    """Print every anatomical default: eye, cornea, pupil, pupil decentration and eyelid."""
+    for defaults_class in ANATOMICAL_DEFAULTS:
+        pprint_defaults_class(defaults_class)
 
 
 def pprint_hardware_defaults() -> None:
-    """Print hardware default values in formatted table."""
-    info("Camera:")
-    info(f"  Focal Length: {CameraDefaults.FOCAL_LENGTH:.0f} pixels")
-    info(f"  Resolution: {CameraDefaults.RESOLUTION_WIDTH}x{CameraDefaults.RESOLUTION_HEIGHT}")
-    info(f"  Principal Point: ({CameraDefaults.PRINCIPAL_POINT_X:.0f}, {CameraDefaults.PRINCIPAL_POINT_Y:.0f})")
-
-    info("Pupil:")
-    info(f"  Noncircularity: {PupilDefaults.NONCIRCULARITY:.4f}")
-    info(f"  Boundary Points: {PupilDefaults.BOUNDARY_POINTS_REALISTIC}")
+    """Print every hardware default: the camera."""
+    for defaults_class in HARDWARE_DEFAULTS:
+        pprint_defaults_class(defaults_class)
 
 
 def pprint_all_defaults() -> None:

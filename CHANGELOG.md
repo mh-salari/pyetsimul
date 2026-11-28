@@ -4,6 +4,13 @@ All notable changes to PyEtSimul are recorded here. Version 3.0.0 is the release
 log records everything since. Every entry starts with the kind of change (Added, Changed, Fixed or Removed). From
 version 6.0.0 on, the entries of a version are in the order in which the changes were made.
 
+## [Unreleased]
+
+- **Changed: the print functions show every default value.**
+  Before, `pprint_anatomical_defaults` and `pprint_hardware_defaults` printed only a handful of values, and listed the
+  pupil under hardware. Now they print every value in the defaults classes, grouped by class, with the pupil under
+  anatomy.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
