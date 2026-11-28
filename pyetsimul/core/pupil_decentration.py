@@ -106,7 +106,8 @@ class WildenmannModel(PupilDecentrationModel):
     - Baseline pupil sizes tested: 4.75 ± 0.52 mm (at 800 lux)
     - Pupil diameter range: 4.0-5.7 mm
 
-    Built-in coefficient of 0.05 mm/mm with user override capability.
+    The built-in coefficients are the per-eye means of ``PupilDecentrationDefaults`` (Table 2 of the paper);
+    a user can override them.
     Baseline diameter auto-detected from current eye or user-specified.
     """
 

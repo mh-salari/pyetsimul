@@ -798,9 +798,9 @@ class Eye:
         ``(image_cx, image_cy)`` -- a 1:1 round-trip, converging in a few iterations.
 
         ``center_method`` must match the pupil-centre method used downstream (e.g. by the gaze model), so the
-        inversion is consistent with how the centre is later read. The returned coefficients are NOT set on the
-        eye -- the caller assigns them to a ``PupilDecentrationConfig`` (this eye's ``decentration_config`` or a
-        per-target one), since the solve leaves the config at an intermediate probe value.
+        inversion is consistent with how the centre is later read. The solve changes the eye: it looks at
+        ``target``, decentration is enabled, the pupil has the ``apparent_dil`` size, and ``decentration_config``
+        holds the returned coefficients. When the solve raises, it holds the last values tried.
 
         Args:
             image_cx: Measured image decentration x (centre-shift px / pupil-diameter-change px).
@@ -1121,9 +1121,10 @@ class Eye:
     def eyeball_center_z(self) -> float:
         """Eye-local z of the eyeball (globe) centre, axial_length/2 behind the corneal apex.
 
-        Derived from the live apex position, so it is convention-agnostic: 0 when the eye-local
-        origin is the eyeball centre ("center" convention) and axial_length/2 when the origin is the
-        corneal apex ("apex" convention).
+        Derived from the live apex position, so it holds for both placement conventions: axial_length/2
+        when the eye-local origin is the corneal apex ("apex" convention), and close to 0 under the
+        "center" convention, whose origin is et_simul's rotation centre (0.045 mm in front of the globe
+        centre in the et_simul eye).
         """
         return self.cornea.get_apex_position().z + self.model.axial_length / 2.0
 
