@@ -33,6 +33,17 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `pupil_random_seed` and `realistic_pupil_params` only affect a realistic pupil. Before, they were silently ignored
   for an elliptical pupil, and when both were given, the seed was silently ignored. Now both cases raise `ValueError`.
 
+- **Fixed: the default cornea was 13.2 mm wide, about 1 mm wider than a real cornea.**
+  The edge of the cornea is the limbus. Before, it was placed 3.54 mm behind the front of the cornea, which made the
+  default cornea 13.2 mm wide, while real corneas are about 12.1 mm wide. In the `gkaModelEye` eye model it was
+  3.9 mm back, which made its cornea 14.4 mm wide. Because of this, glints and parts of the pupil near the edge counted as
+  visible even where a real eye has white sclera, which is opaque. Now each cornea has a `limbus_diameter`, 12.06 mm
+  by default (Niknahad et al., 2025), and how far back the edge sits is worked out from the shape of the cornea. To
+  put the edge at a chosen depth instead, `diameter_at_depth(depth)` gives the width to use. The `et_simul` eye model
+  keeps its edge where the original et_simul had it. Near the edge of the cornea, a glint or part of the pupil can now be missing,
+  and the eyelid meets the eye a little further forward. `_cornea_depth_default` and `CorneaDefaults.CORNEA_DEPTH`
+  are removed.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

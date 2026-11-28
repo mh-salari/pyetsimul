@@ -71,11 +71,11 @@ Both surfaces have their own :math:`R` and :math:`k` parameters.
 Parameter Scaling
 ^^^^^^^^^^^^^^^^^
 
-The default anterior corneal radius is 7.98 mm. For the spherical cornea, changing the
-anterior radius from this default value proportionally scales related parameters---including
-the posterior radius, thickness offset, corneal depth, cornea position, and pupil
-radius---to maintain anatomical ratios. This proportional scaling does not apply to the
-conic cornea model.
+The ``et_simul`` model resizes the eye the way et_simul does. When its anterior corneal radius
+changes from 7.98 mm, the posterior radius, thickness, limbus diameter, anterior chamber depth,
+pupil radius and position of the cornea all change by the same factor. Its spherical cornea has
+``scale_with_radius=True`` for this. In every other model, changing the anterior radius changes
+only that radius.
 
 Pupil
 -----

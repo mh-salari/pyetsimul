@@ -6,19 +6,24 @@ from ..off_axis_pupil import OffAxisPupilConfig
 from ..pupil_decentration import PupilDecentrationConfig
 from ..rotation_center import EyeballCenter
 
+# Spherical cornea, anterior radius 7.98 mm; single anterior-surface refraction (air -> cornea 1.376).
+# "center" placement fixes the curvature centre via CENTER_TO_ROTATION, and scale_with_radius rescales
+# the eye dimensions with the corneal radius -- together reproducing the 2008 et_simul MATLAB geometry
+# this model is validated against: apex -12.33 mm, curvature centre -4.35 mm, and the radius-scaled
+# values for non-default corneas.
+_CORNEA = SphericalCornea(
+    anterior_radius=7.98,
+    refractive_index=1.376,
+    use_posterior_surface=False,
+    placement_convention="center",
+    scale_with_radius=True,
+)
+# eye_make.m places the limbus 3.54 mm behind the apex (Böhme et al. 2008); here it is the width of this
+# cornea at that depth, which scales with the corneal radius like the depth does.
+_CORNEA.limbus_diameter = _CORNEA.diameter_at_depth(3.54)
+
 ET_SIMUL = EyeModel(
-    # Spherical cornea, anterior radius 7.98 mm; single anterior-surface refraction (air -> cornea 1.376).
-    # "center" placement fixes the curvature centre via CENTER_TO_ROTATION, and scale_with_radius rescales
-    # the eye dimensions with the corneal radius -- together reproducing the 2008 et_simul MATLAB geometry
-    # this model is validated against: apex -12.33 mm, curvature centre -4.35 mm, and the radius-scaled
-    # values for non-default corneas.
-    cornea=SphericalCornea(
-        anterior_radius=7.98,
-        refractive_index=1.376,
-        use_posterior_surface=False,
-        placement_convention="center",
-        scale_with_radius=True,
-    ),
+    cornea=_CORNEA,
     axial_length=24.75,  # mm
     n_aqueous_humor=1.336,
     anterior_chamber_depth=3.54,  # mm, scaled with the corneal radius

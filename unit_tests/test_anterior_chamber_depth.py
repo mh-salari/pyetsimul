@@ -12,17 +12,15 @@ def pupil_depth(eye: Eye) -> float:
 
 
 def test_default_pupil_depth() -> None:
-    """The default eye has its pupil 3.54 mm behind the apex, the same depth as its limbus."""
-    eye = Eye()
-    assert pupil_depth(eye) == pytest.approx(3.54)
-    assert eye.cornea.get_corneal_depth() == pytest.approx(3.54)
+    """The default eye has its pupil 3.54 mm behind the apex."""
+    assert pupil_depth(Eye()) == pytest.approx(3.54)
 
 
 def test_anterior_chamber_depth_moves_only_the_pupil() -> None:
     """Setting the anterior chamber depth moves the pupil and keeps the limbus depth of the cornea."""
     eye = Eye(model=EyeModel(anterior_chamber_depth=3.0))
     assert pupil_depth(eye) == pytest.approx(3.0)
-    assert eye.cornea.get_corneal_depth() == pytest.approx(3.54)
+    assert eye.cornea.get_corneal_depth() == pytest.approx(Eye().cornea.get_corneal_depth())
 
 
 def test_et_simul_pupil_depth_scales_with_corneal_radius() -> None:

@@ -31,7 +31,6 @@ class CorneaDefaults:
     POSTERIOR_RADIUS: float = 6.22  # mm
     REFRACTIVE_INDEX: float = 1.376
     THICKNESS: float = 1.15  # mm
-    CORNEA_DEPTH: float = 3.54  # mm
     CENTER_TO_ROTATION: float = 10.20  # mm
 
     # Conic model (30-year subject)
@@ -40,6 +39,9 @@ class CorneaDefaults:
     CONIC_POSTERIOR_RADIUS: float = 6.52  # mm
     CONIC_POSTERIOR_K: float = -0.30
     CONIC_THICKNESS: float = 0.55  # mm
+
+    # Limbus: horizontal white-to-white diameter (Niknahad et al. 2025), for every cornea model
+    LIMBUS_DIAMETER: float = 12.06  # mm
 
     # Tear film
     TEAR_FILM_THICKNESS: float = 0.005  # mm (~5 um, Werkmeister et al. 2013)

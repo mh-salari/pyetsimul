@@ -5,6 +5,9 @@ import pytest
 from pyetsimul.core.cornea import SphericalCornea
 from pyetsimul.types import Position3D
 
+# Width of et_simul's 7.98 mm cornea 3.54 mm behind its apex, where eye_make.m puts the limbus.
+ET_SIMUL_LIMBUS_DIAMETER = SphericalCornea().diameter_at_depth(3.54)
+
 
 def test_default_scaling() -> None:
     """Test that default cornea has scale factor 1.0."""
@@ -104,12 +107,14 @@ def test_posterior_center_scaling() -> None:
 def test_corneal_depth_scaling() -> None:
     """Test that corneal depth scales with anterior radius."""
     # Default cornea
-    default_cornea = SphericalCornea()
+    default_cornea = SphericalCornea(_limbus_diameter_default=ET_SIMUL_LIMBUS_DIAMETER)
     assert abs(default_cornea.get_corneal_depth() - 3.54) < 1e-9
 
     # Custom cornea
     custom_radius = 9
-    custom_cornea = SphericalCornea(anterior_radius=custom_radius, scale_with_radius=True)
+    custom_cornea = SphericalCornea(
+        anterior_radius=custom_radius, scale_with_radius=True, _limbus_diameter_default=ET_SIMUL_LIMBUS_DIAMETER
+    )
     expected_scale = custom_radius / 7.98
     expected_depth = expected_scale * 3.54
     assert abs(custom_cornea.get_corneal_depth() - expected_depth) < 1e-9
@@ -135,7 +140,9 @@ def test_apex_position_scaling() -> None:
 def test_scaling_consistency() -> None:
     """Test that all scaled parameters maintain proper relationships."""
     custom_radius = 7.5
-    cornea = SphericalCornea(anterior_radius=custom_radius, scale_with_radius=True)
+    cornea = SphericalCornea(
+        anterior_radius=custom_radius, scale_with_radius=True, _limbus_diameter_default=ET_SIMUL_LIMBUS_DIAMETER
+    )
 
     scale = cornea.get_scale_factor()
 
@@ -157,14 +164,17 @@ def test_reference_values() -> None:
     assert cornea._r_cornea_default == pytest.approx(7.98)
     assert cornea._posterior_radius_default == pytest.approx(6.22)
     assert cornea._thickness_default == pytest.approx(1.15)
-    assert cornea._cornea_depth_default == pytest.approx(3.54)
     assert cornea._cornea_center_to_rotation_center_default == pytest.approx(10.20)
+    # The limbus is the white-to-white diameter of Niknahad et al. (2025), as for every cornea model
+    assert cornea._limbus_diameter_default == pytest.approx(12.06)
 
 
 @pytest.mark.parametrize("radius", [5, 6.5, 7.98, 9, 12])
 def test_multiple_radii(radius: float) -> None:
     """Test scaling with various corneal radii."""
-    cornea = SphericalCornea(anterior_radius=radius, scale_with_radius=True)
+    cornea = SphericalCornea(
+        anterior_radius=radius, scale_with_radius=True, _limbus_diameter_default=ET_SIMUL_LIMBUS_DIAMETER
+    )
     cornea.center = Position3D(x=0.0, y=0.0, z=-5)
 
     expected_scale = radius / 7.98
