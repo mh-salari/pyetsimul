@@ -15,7 +15,7 @@ from ..core import Camera, Eye, Light
 from ..types import Position3D
 from .coordinate_utils import prepare_eye_data_for_plots
 from .integrated_plots import plot_setup_and_camera_view
-from .interactive_controls import InteractiveControls
+from .interactive_controls import InteractiveControls, screen_axes_facing
 from .plot_config import create_plot_config
 from .setup_plots import plot_setup
 
@@ -33,7 +33,9 @@ def plot_interactive_setup(eye_base: Eye, lights: list[Light], camera: Camera, t
     InteractiveControls.print_controls()
 
     config = create_plot_config()
-    controls = InteractiveControls([eye_base], target_point)
+    controls = InteractiveControls(
+        [eye_base], target_point, screen_axes=screen_axes_facing(eye_base.placement, target_point)
+    )
 
     fig = plt.figure(figsize=config.layout.extra_wide, constrained_layout=True)
     ax1 = fig.add_subplot(1, 2, 1, projection="3d")
@@ -83,7 +85,9 @@ def plot_interactive_cameras(cameras: list[Camera], eye: Eye, target_point: Posi
     info("=" * 50)
 
     config = create_plot_config()
-    controls = InteractiveControls([eye], target_point, step_size=1)
+    controls = InteractiveControls(
+        [eye], target_point, step_size=1, screen_axes=screen_axes_facing(eye.placement, target_point)
+    )
 
     # Create figure with 3D view and camera comparison subplot
     fig = plt.figure(figsize=config.layout.wide_comparison)
@@ -273,7 +277,13 @@ def plot_interactive_pupil_comparison(
         " ": handle_reset_with_pupil,
     }
 
-    controls = InteractiveControls([eye_elliptical], target_point, step_size=2.5, custom_handlers=custom_handlers)
+    controls = InteractiveControls(
+        [eye_elliptical],
+        target_point,
+        step_size=2.5,
+        custom_handlers=custom_handlers,
+        screen_axes=screen_axes_facing(eye_elliptical.placement, target_point),
+    )
 
     # Create figure with 3D view and camera comparison subplot
     fig = plt.figure(figsize=config.layout.wide_comparison)

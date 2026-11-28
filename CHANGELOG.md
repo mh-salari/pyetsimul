@@ -72,6 +72,12 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `prepare_eye_data_for_plots` returns `cr_3d_lists` per eye and per camera, as `cr_3d_lists[eye][camera][light]`.
   Code that builds this list by hand needs the extra camera level.
 
+- **Fixed: the arrow keys of the interactive camera plots moved the target off the screen when the eye did not look along y.**
+  Before, `plot_interactive_setup`, `plot_interactive_cameras` and `plot_interactive_pupil_comparison` always moved
+  the target in the x/z plane, so for an eye looking along x or z the target moved toward or away from the eye
+  instead of across the screen. Now the keys move the target and the eyes across the plane the eye looks at.
+  `InteractiveControls` takes `screen_axes` as a required keyword argument; it no longer assumes x and z.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

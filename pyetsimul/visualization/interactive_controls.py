@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
+import numpy as np
 
 from pyetsimul.log import info
 from pyetsimul.types import Point3D, Position3D
@@ -17,6 +18,25 @@ if TYPE_CHECKING:
 _WORLD_AXES = ("x", "y", "z")
 
 
+def screen_axes_facing(eye_position: Point3D, target: Point3D) -> tuple[str, str]:
+    """World axes of the screen an eye looks at, horizontal then vertical.
+
+    The world axis closest to the direction from the eye to the target is the depth axis, and the other two span
+    the screen. The vertical axis is z, or y when the eye looks along z.
+
+    Raises:
+        ValueError: If the eye is at the target, so that it looks in no direction.
+
+    """
+    offset = np.array([target.x - eye_position.x, target.y - eye_position.y, target.z - eye_position.z])
+    if not np.any(offset):
+        raise ValueError("The eye is at the target, so the plane of the screen is not defined.")
+    depth_axis = _WORLD_AXES[int(np.argmax(np.abs(offset)))]
+    vertical = "y" if depth_axis == "z" else "z"
+    horizontal = next(axis for axis in _WORLD_AXES if axis not in {depth_axis, vertical})
+    return horizontal, vertical
+
+
 class InteractiveControls:
     """Centralized keyboard controls for interactive eye tracking plots."""
 
@@ -28,7 +48,8 @@ class InteractiveControls:
         initial_eye_positions: list[Position3D] | None = None,
         initial_target_position: Point3D | None = None,
         custom_handlers: dict[str, Callable] | None = None,
-        screen_axes: tuple[str, str] = ("x", "z"),
+        *,
+        screen_axes: tuple[str, str],
     ) -> None:
         """Initialize interactive controls.
 
