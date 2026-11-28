@@ -28,7 +28,7 @@ class CorneaDefaults:
     ANTERIOR_RADIUS: float = 7.98  # mm
     POSTERIOR_RADIUS: float = 6.22  # mm
     REFRACTIVE_INDEX: float = 1.376
-    THICKNESS_OFFSET: float = 1.15  # mm
+    THICKNESS: float = 1.15  # mm
     CORNEA_DEPTH: float = 3.54  # mm
     CENTER_TO_ROTATION: float = 10.20  # mm
 
@@ -37,7 +37,7 @@ class CorneaDefaults:
     CONIC_ANTERIOR_K: float = -0.10
     CONIC_POSTERIOR_RADIUS: float = 6.52  # mm
     CONIC_POSTERIOR_K: float = -0.30
-    CONIC_THICKNESS_OFFSET: float = 0.55  # mm
+    CONIC_THICKNESS: float = 0.55  # mm
 
     # Tear film
     TEAR_FILM_THICKNESS: float = 0.005  # mm (~5 um, Werkmeister et al. 2013)

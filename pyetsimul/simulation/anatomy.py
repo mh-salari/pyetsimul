@@ -3,7 +3,6 @@
 import copy
 from typing import TYPE_CHECKING
 
-from ..core.cornea import ConicCornea
 from .composed_variation import ComposedVariation
 from .generic import GenericEyeVariation
 
@@ -114,10 +113,7 @@ class CorneaThicknessVariation(GenericEyeVariation):
 
     def apply_to_eye(self, eye: "Eye", value: float) -> None:  # noqa: PLR6301
         """Give the eye a cornea with the central thickness ``value``; the corneal radii stay as they are."""
-        # The central thickness is the field thickness_offset of a conic cornea and the property thickness
-        # of a spherical cornea.
-        attribute = "thickness_offset" if isinstance(eye.model.cornea, ConicCornea) else "thickness"
-        eye.set_model(eye.model.with_parameter(f"cornea.{attribute}", value))
+        eye.set_model(eye.model.with_parameter("cornea.thickness", value))
 
 
 class PupilSizeWithDecentrationVariation(GenericEyeVariation):

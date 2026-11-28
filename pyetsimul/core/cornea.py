@@ -246,7 +246,7 @@ class Cornea(ABC):
                 ["Anterior radius (mm)", f"{self.anterior_radius:.3f}"],
                 ["Posterior radius (mm)", f"{self.posterior_radius:.3f}"],
                 ["Refractive index", f"{self.refractive_index:.3f}"],
-                ["Thickness offset (mm)", f"{self.thickness_offset:.3f}"],
+                ["Thickness (mm)", f"{self.thickness:.3f}"],
                 ["Corneal depth (mm)", f"{self.get_corneal_depth():.3f}"],
             ])
 
@@ -294,7 +294,7 @@ class SphericalCornea(Cornea):
 
     # Reference values for scaling (from Boff and Lincoln [1988])
     _posterior_radius_default: float = CorneaDefaults.POSTERIOR_RADIUS
-    _thickness_offset_default: float = CorneaDefaults.THICKNESS_OFFSET
+    _thickness_default: float = CorneaDefaults.THICKNESS
 
     def __post_init__(self, center_init: Position3D | None) -> None:
         """Initialize spherical cornea; a tear film is rejected because this model has none."""
@@ -324,34 +324,23 @@ class SphericalCornea(Cornea):
         return scale * self._posterior_radius_default
 
     @property
-    def thickness_offset(self) -> float:
-        """Calculate the scaled thickness offset.
-
-        Returns:
-            Thickness offset in mm (scaled from reference)
-
-        """
-        scale = self.get_scale_factor()
-        return scale * self._thickness_offset_default
-
-    @property
     def thickness(self) -> float:
-        """Central corneal thickness in mm.
+        """Central corneal thickness in mm, scaled from the reference value.
 
         The distance on the optical axis from the apex of the anterior surface to the apex of the
         posterior surface.
         """
-        return self.thickness_offset
+        return self.get_scale_factor() * self._thickness_default
 
     @thickness.setter
     def thickness(self, value: float) -> None:
         """Set the central corneal thickness in mm; the radii of the two surfaces stay as they are."""
-        # thickness_offset is the reference thickness times the scale factor.
-        self._thickness_offset_default = value / self.get_scale_factor()
+        # The thickness is the reference thickness times the scale factor.
+        self._thickness_default = value / self.get_scale_factor()
 
     def get_posterior_center(self) -> Position3D:
         """Calculate the center of the posterior surface based on thickness."""
-        thickness_term = self.anterior_radius - self.posterior_radius - self.thickness_offset
+        thickness_term = self.anterior_radius - self.posterior_radius - self.thickness
         return Position3D(self.center.x, self.center.y, self.center.z - thickness_term)
 
     def calculate_center_position(self, axial_length: float) -> Position3D:
@@ -523,9 +512,9 @@ class ConicCornea(Cornea):
         anterior_k (float): Anterior surface conic constant.
         posterior_radius (float): Posterior surface radius of curvature at apex in mm.
         posterior_k (float): Posterior surface conic constant.
-        thickness (float): Central corneal thickness.
+        thickness (float): Central corneal thickness in mm: the distance on the optical axis from the
+            anterior apex to the posterior apex.
         refractive_index (float): Refractive index of cornea.
-        thickness_offset (float): Corneal thickness offset.
 
         k-value meanings:
                   - k = 0: Perfect sphere
@@ -548,7 +537,7 @@ class ConicCornea(Cornea):
         return "conic"
 
     # Corneal properties
-    thickness_offset: float = CorneaDefaults.CONIC_THICKNESS_OFFSET
+    thickness: float = CorneaDefaults.CONIC_THICKNESS
     refractive_index: float = CorneaDefaults.REFRACTIVE_INDEX
 
     # Static tilt of the corneal surface relative to the eye optical axis, in degrees, pivoting about the apex.
@@ -569,14 +558,14 @@ class ConicCornea(Cornea):
         posterior_apex_offset = -self.posterior_radius / (1 + self.posterior_k)
 
         # The cornea faces -z, so the anterior apex is the point with the most negative z, and the
-        # posterior apex lies thickness_offset behind it, at a more positive z:
+        # posterior apex lies thickness behind it, at a more positive z:
         #
         # anterior_apex_z = anterior_center_z + anterior_apex_offset
-        # posterior_apex_z = anterior_apex_z + thickness_offset
+        # posterior_apex_z = anterior_apex_z + thickness
         # posterior_center_z = posterior_apex_z - posterior_apex_offset
 
         anterior_apex_z = self.center.z + anterior_apex_offset
-        posterior_apex_z = anterior_apex_z + self.thickness_offset  # Behind anterior apex
+        posterior_apex_z = anterior_apex_z + self.thickness  # Behind anterior apex
         posterior_center_z = posterior_apex_z - posterior_apex_offset  # Account for posterior apex offset
 
         return Position3D(self.center.x, self.center.y, posterior_center_z)
@@ -930,7 +919,7 @@ def create_cornea(cornea_model_type: str, center: Position3D, **kwargs: float) -
         center (Point4D): The center of the cornea.
         **kwargs: Additional parameters required for the specific cornea model.
                   For "spherical": anterior_radius, refractive_index
-                  For "conic": anterior_radius, anterior_k, posterior_radius, posterior_k, refractive_index, thickness_offset
+                  For "conic": anterior_radius, anterior_k, posterior_radius, posterior_k, refractive_index, thickness
 
     Returns:
         Cornea: An instance of the specified Cornea subclass.

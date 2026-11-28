@@ -1312,7 +1312,7 @@ class Eye:
             ["Posterior corneal radius R_p (mm)", f"{self.cornea.posterior_radius:.3f}"],
             ["Axial length L (mm)", f"{self.model.axial_length:.3f}"],
             *self._rotation_centre_rows(),
-            ["Thickness offset t_offset (mm)", f"{self.cornea.thickness_offset:.3f}"],
+            ["Corneal thickness t (mm)", f"{self.cornea.thickness:.3f}"],
             ["Corneal depth d_c (mm)", f"{self.cornea.get_corneal_depth():.3f}"],
             ["Refractive index n_cornea", f"{self.cornea.refractive_index:.3f}"],
             ["Refractive index n_aqueous", f"{self.model.n_aqueous_humor:.3f}"],

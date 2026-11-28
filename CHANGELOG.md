@@ -11,6 +11,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   pupil under hardware. Now they print every value in the defaults classes, grouped by class, with the pupil under
   anatomy.
 
+- **Changed: the corneal thickness has one name, `thickness`, in every cornea.**
+  Before, the conic cornea called it `thickness_offset`, and the spherical cornea had both names for the same value.
+  Now both use `thickness`, for example `ConicCornea(thickness=0.55)`. It is the thickness at the center of the
+  cornea, from the front surface to the back surface. The defaults are renamed the same way:
+  `CorneaDefaults.THICKNESS_OFFSET` is now `THICKNESS`, and `CONIC_THICKNESS_OFFSET` is now `CONIC_THICKNESS`. Corneas
+  saved with version 6.0.0 or earlier do not load.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
