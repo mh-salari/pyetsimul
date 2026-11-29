@@ -34,8 +34,7 @@ class CameraImage:
 class PupilData:
     """Result of pupil detection/analysis operations."""
 
-    # Boundary of the pupil in a camera image, as a list of Point2D or as a 2xM array of pixel coordinates
-    boundary_points: np.ndarray | list[Point2D] | None = None
+    boundary_points: list[Point2D] | None = None  # Pupil boundary in a camera image
     center: Point2D | None = None  # Pupil center position
     ellipse_params: np.ndarray | None = None  # Ellipse fitting parameters
     area: float | None = None  # Pupil area in pixels

@@ -255,7 +255,7 @@ class DataGenerationStrategy(VariationStrategy):
         )
 
         # Extract pupil data including boundary_points like estimate_gaze_at does
-        pupil_points = []
+        pupil_points = None
         pupil_center = None
         if img.pupil_boundary is not None:
             pupil_points = [(float(p.x), float(p.y)) for p in img.pupil_boundary]

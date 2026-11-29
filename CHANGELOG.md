@@ -285,6 +285,11 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   Before, `RealisticPupil.pprint()` raised `AttributeError`, because it printed `base_radius`, which 6.0.0 removed.
   Now it prints the table. A random seed of 0 is printed as 0 and not as "Random".
 
+- **Changed: a measurement without a pupil outline stores `None` for it.**
+  Before, `pupil_boundary` of a stored measurement was an empty list when the pupil was not in the camera image. Now
+  it is `None`, like `pupil_center`. A gaze model that reads `measurement.pupil_data.boundary_points` now gets a list
+  of `Point2D` from a stored dataset. Before, it got a 2×M array there and a list of `Point2D` from a camera.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

@@ -198,9 +198,8 @@ def _process_single_measurement(
 
     # Reconstruct EyeMeasurement object from stored data
     boundary_points = None
-    if pupil_boundary:
-        # Convert to numpy array format expected by PupilData
-        boundary_points = np.array([[p[0], p[1]] for p in pupil_boundary]).T  # 2xM matrix
+    if pupil_boundary is not None:
+        boundary_points = [Point2D(p[0], p[1]) for p in pupil_boundary]
 
     pupil_data = PupilData(center=Point2D(pupil_center[0], pupil_center[1]), boundary_points=boundary_points)
 
