@@ -32,7 +32,7 @@ target = Position3D(-120, 0, 100)  # eccentric gaze, so the pupil and glints sam
 
 def render(cornea_type: str) -> tuple:
     """Image one PyEtSimul eye, with the given cornea type, looking at the target."""
-    cornea = create_cornea(cornea_type, base.cornea.center_init, anterior_radius=radius)
+    cornea = create_cornea(cornea_type, anterior_radius=radius)
     eye = Eye(model=base.copy(cornea=cornea))
     eye.position = Position3D(0, 250, 100)  # place the eye in the scene
     eye.set_rest_orientation_at_target(Position3D(0, 0, 100), up=Position3D(0, 0, 1))  # rest it facing the scene

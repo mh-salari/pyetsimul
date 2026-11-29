@@ -156,7 +156,9 @@ class Cornea(ABC):
         ``trans`` takes it to eye-local coordinates, and ``Eye.cornea_trans`` to world coordinates.
         """
         if self._center is None:
-            raise ValueError("Center has not been initialized. Did you call setup_eye_geometry() already?")
+            raise ValueError(
+                "The cornea has no position yet. An eye places its cornea, or call place_in_eye(axial_length)."
+            )
         return self._center
 
     @center.setter
@@ -192,6 +194,22 @@ class Cornea(ABC):
     @abstractmethod
     def cornea_type(self) -> str:
         """Return the type name of this cornea model."""
+
+    @abstractmethod
+    def calculate_center_position(self, axial_length: float) -> Position3D:
+        """The center that the placement convention gives this cornea in an eye of the given axial length."""
+
+    def place_in_eye(self, axial_length: float) -> None:
+        """Give the cornea its position in an eye of the given axial length.
+
+        The center is set as the placement convention says. A cornea that was built with a center keeps it.
+
+        Args:
+            axial_length: Axial length of the eye in mm.
+
+        """
+        if self._center is None:
+            self.center = self.calculate_center_position(axial_length)
 
     @abstractmethod
     def _anterior_conic_k(self) -> float:
@@ -697,32 +715,6 @@ class SphericalCornea(Cornea):
         """
         return _anterior_diameter_at_depth(self.anterior_radius, 0.0, depth)
 
-    def setup_eye_geometry(self, axial_length: float) -> dict:
-        """Setup all sphere-specific eye geometry parameters.
-
-        This method encapsulates all the sphere-specific scaling logic
-        that was previously scattered in the Eye class.
-
-        Args:
-            axial_length: Total axial length of the eye (general eye parameter)
-
-        Returns:
-            Dictionary containing all calculated geometry parameters
-
-        """
-        scale = self.get_scale_factor()
-
-        # Calculate center position if not already set
-        if self._center is None:
-            self.center = self.calculate_center_position(axial_length)
-
-        return {
-            "scale": scale,
-            "corneal_depth": self.get_corneal_depth(),
-            "apex_position": self.get_apex_position(),
-            "cornea_center_to_rotation_center": self._cornea_center_to_rotation_center_default,
-        }
-
     def anterior_surface(self) -> SphereSurface:
         """The anterior sphere, in the cornea's own frame."""
         return SphereSurface(np.array([self.center.x, self.center.y, self.center.z]), self.anterior_radius)
@@ -881,28 +873,6 @@ class ConicCornea(Cornea):
             return Position3D(0, 0, center_z)
         raise ValueError(f"Unknown cornea placement convention: {self.placement_convention!r}")
 
-    def setup_eye_geometry(self, axial_length: float) -> dict:
-        """Setup conic cornea geometry parameters.
-
-        Unlike spherical cornea, conic cornea does not use scaling - it uses absolute dimensions.
-
-        Args:
-            axial_length: Total axial length of the eye (not used for conic cornea)
-
-        Returns:
-            Dictionary containing geometry parameters
-
-        """
-        if self._center is None:
-            self.center = self.calculate_center_position(axial_length)
-
-        return {
-            "scale": 1.0,  # No scaling for conic cornea
-            "corneal_depth": self.get_corneal_depth(),
-            "apex_position": self.get_apex_position(),
-            "cornea_center_to_rotation_center": 0.0,  # Not applicable for conic #CHECK
-        }
-
     def __post_init__(self, center_init: Position3D | None) -> None:
         """Initialize conic cornea with validation of the k parameters and the limbus.
 
@@ -1010,31 +980,21 @@ class ToricCornea(ConicCornea):
 _CORNEA_CLASSES: dict[str, type[Cornea]] = {"spherical": SphericalCornea, "conic": ConicCornea, "toric": ToricCornea}
 
 
-def create_cornea(cornea_model_type: str, center: Position3D, **kwargs: float) -> Cornea:
-    """Factory function to create a cornea object of specified type.
-
-    Provides unified interface for creating different corneal models.
-    Supports both spherical and conic corneal geometries.
+def create_cornea(cornea_model_type: str, center: Position3D | None = None, **kwargs: float) -> Cornea:
+    """Create a cornea of the kind that a name gives.
 
     Args:
-        cornea_model_type (str): The type of cornea model to create.
-                                 Supported types: "spherical", "conic".
-        center (Point4D): The center of the cornea.
-        **kwargs: Additional parameters required for the specific cornea model.
-                  For "spherical": anterior_radius, refractive_index
-                  For "conic": anterior_radius, anterior_k, posterior_radius, posterior_k, refractive_index, thickness
+        cornea_model_type: "spherical", "conic" or "toric".
+        center: The center of the cornea. Without one, the eye places the cornea.
+        **kwargs: Settings of that kind of cornea, such as ``anterior_radius``.
 
     Returns:
-        Cornea: An instance of the specified Cornea subclass.
+        The cornea.
 
     Raises:
-        ValueError: If an unsupported cornea_model_type is provided.
+        ValueError: If the name is not one of the three kinds.
 
     """
-    if cornea_model_type == "spherical":
-        return SphericalCornea(center_init=center, **kwargs)
-    if cornea_model_type == "conic":
-        return ConicCornea(center_init=center, **kwargs)
-    if cornea_model_type == "toric":
-        return ToricCornea(center_init=center, **kwargs)
-    raise ValueError(f"Unknown cornea model type: '{cornea_model_type}'")
+    if cornea_model_type not in _CORNEA_CLASSES:
+        raise ValueError(f"Unknown cornea model type: '{cornea_model_type}'")
+    return _CORNEA_CLASSES[cornea_model_type](center_init=center, **kwargs)

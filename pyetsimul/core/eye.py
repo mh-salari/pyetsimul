@@ -161,8 +161,7 @@ class Eye:
     def _build_cornea(self) -> None:
         """Build this eye's working cornea from the model's cornea and axial length."""
         self.cornea = copy.deepcopy(self.model.cornea)
-        # Setup cornea-specific geometry (this handles all sphere-specific scaling)
-        self.cornea.setup_eye_geometry(self.model.axial_length)
+        self.cornea.place_in_eye(self.model.axial_length)
         self._orient_cornea()
 
     def _visual_axis_local(self) -> np.ndarray:

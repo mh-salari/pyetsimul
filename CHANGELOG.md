@@ -247,6 +247,12 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   Before, `SphericalCornea(use_tear_film=True)` raised an error, and only the conic and the toric cornea had a tear
   film. Now every cornea takes the tear film settings. A tear film still needs the posterior surface.
 
+- **Changed: `Cornea.setup_eye_geometry` is now `Cornea.place_in_eye`.**
+  Before, `cornea.setup_eye_geometry(axial_length)` gave the cornea its position and returned a dictionary of four
+  values. Now `cornea.place_in_eye(axial_length)` gives the cornea its position and returns nothing. The four values
+  are `cornea.get_scale_factor()`, `cornea.get_corneal_depth()`, `cornea.get_apex_position()` and
+  `cornea.cornea_center_to_rotation_center_default`. `create_cornea(name, ...)` no longer needs a center.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

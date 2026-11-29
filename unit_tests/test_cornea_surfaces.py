@@ -15,7 +15,7 @@ TOWARD_THE_EYE = np.array([[0.0, 0.0, 1.0]])
 def cornea_of(cornea_class: type[Cornea]) -> Cornea:
     """A cornea of the given class with its default values, set up in an eye of the default length."""
     cornea = cornea_class()
-    cornea.setup_eye_geometry(AXIAL_LENGTH)
+    cornea.place_in_eye(AXIAL_LENGTH)
     return cornea
 
 

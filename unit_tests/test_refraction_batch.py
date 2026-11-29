@@ -48,7 +48,7 @@ def _snell(
 def test_single_conic_on_surface_and_snell() -> None:
     """Single conic refraction points lie on the conic surface and satisfy Snell's law."""
     c = ConicCornea()
-    c.setup_eye_geometry(24.75)
+    c.place_in_eye(24.75)
     center, radius, k = _xyz(c.center), c.anterior_radius, c.anterior_k
     surface = ConicSurface(center, radius, k)
     objs = _objects()
@@ -65,7 +65,7 @@ def test_single_conic_on_surface_and_snell() -> None:
 def test_single_sphere_on_surface_and_snell() -> None:
     """Single sphere refraction points lie on the sphere surface and satisfy Snell's law."""
     c = SphericalCornea()
-    c.setup_eye_geometry(24.75)
+    c.place_in_eye(24.75)
     center, radius = _xyz(c.center), c.anterior_radius
     surface = SphereSurface(center, radius)
     objs = _objects()
@@ -80,12 +80,12 @@ def test_single_sphere_on_surface_and_snell() -> None:
 def _dual_forward_inverse(conic: bool) -> None:
     if conic:
         c = ConicCornea()
-        c.setup_eye_geometry(24.75)
+        c.place_in_eye(24.75)
         ant = ConicSurface(_xyz(c.center), c.anterior_radius, c.anterior_k)
         post = ConicSurface(_xyz(c.get_posterior_center()), c.posterior_radius, c.posterior_k)
     else:
         c = SphericalCornea()
-        c.setup_eye_geometry(24.75)
+        c.place_in_eye(24.75)
         ant = SphereSurface(_xyz(c.center), c.anterior_radius)
         post = SphereSurface(_xyz(c.get_posterior_center()), c.posterior_radius)
 
@@ -123,7 +123,7 @@ def test_dual_sphere_forward_inverse() -> None:
 def test_sphere_and_conic_with_k_0_refract_at_the_same_points() -> None:
     """The search that a sphere takes and the search that every other surface takes agree on a sphere."""
     c = SphericalCornea()
-    c.setup_eye_geometry(24.75)
+    c.place_in_eye(24.75)
     center, radius = _xyz(c.center), c.anterior_radius
     objs = _objects()
     on_sphere, found_sphere = rb.find_refraction_surface_batch(
