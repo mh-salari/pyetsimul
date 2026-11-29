@@ -863,8 +863,8 @@ class ConicCornea(Cornea):
     thickness: float = CorneaDefaults.CONIC_THICKNESS
     refractive_index: float = CorneaDefaults.REFRACTIVE_INDEX
 
-    # Diameter of the limbus, where the cornea ends, in mm: a reflection or refraction point counts as on the
-    # cornea only inside it, and the eyelid meets the eye there.
+    # Diameter of the limbus, where the cornea ends, in mm. A reflection or refraction point counts as on the
+    # cornea only inside it.
     limbus_diameter: float = CorneaDefaults.LIMBUS_DIAMETER
 
     def get_posterior_center(self) -> Position3D:
