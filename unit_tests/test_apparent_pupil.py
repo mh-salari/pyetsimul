@@ -59,7 +59,7 @@ def wavy_contour() -> np.ndarray:
 
 def outline_around_its_center(eye: Eye) -> np.ndarray:
     """The pupil outline of an eye as (N, 2) points in the pupil plane, measured from the pupil center."""
-    boundary = eye.pupil.get_boundary_points()
+    boundary = eye.pupil.boundary_points
     return boundary[:2].T - np.array([eye.pupil.pos_pupil.x, eye.pupil.pos_pupil.y])
 
 
@@ -159,7 +159,7 @@ def test_back_projection_recovers_the_pupil_outline() -> None:
     """The outline in the camera image, taken back through the cornea, is the outline of the pupil in the eye."""
     eye, camera = eye_and_camera(target=Position3D(80, 0, -40))
     in_image = get_pupil_image(eye, camera).boundary_points
-    in_eye = eye.pupil.get_boundary_points()[:2].T
+    in_eye = eye.pupil.boundary_points[:2].T
     assert len(in_image) == len(in_eye)
     npt.assert_allclose(backproject_contour(eye, camera, in_image), in_eye, atol=1e-9)
 

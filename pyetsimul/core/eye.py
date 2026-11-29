@@ -327,7 +327,7 @@ class Eye:
         if cornea_changed:
             self._build_cornea()
         if not changed.isdisjoint(_PUPIL_MODEL_FIELDS):
-            radii = self.pupil.get_radii()
+            radii = self.pupil.radii
             self._build_pupil()
             self.pupil.set_radii(*radii)
         if cornea_changed or "eyelid_enabled" in changed:
@@ -666,7 +666,7 @@ class Eye:
 
         """
         # Get pupil boundary points from pupil object
-        pupil_points = self.pupil.get_boundary_points()
+        pupil_points = self.pupil.boundary_points
 
         # Tilt the pupil plane (z-shear about the pupil center) before the world transform, so the disc is
         # eye-fixed and rotates with gaze. A flat plane keeps every point at pos_pupil.z; the shear gives
@@ -693,7 +693,7 @@ class Eye:
 
         They are changed with ``set_pupil_radii``.
         """
-        return self.pupil.get_radii()
+        return self.pupil.radii
 
     @property
     def pupil_diameter(self) -> float:
@@ -701,7 +701,7 @@ class Eye:
 
         It is changed with ``set_pupil_diameter`` or ``resize_pupil``.
         """
-        return self.pupil.get_diameter()
+        return self.pupil.diameter
 
     def set_pupil_radii(self, x_radius: float, y_radius: float) -> None:
         """Set the two radii of the pupil.
@@ -780,7 +780,7 @@ class Eye:
     @property
     def pupil_center_in_world(self) -> Position3D:
         """The center of the pupil in world coordinates."""
-        return self.pupil.get_center_world_coords(self.trans)
+        return Position3D.from_array(self.trans @ np.array(self.pupil.pos_pupil))
 
     def _calculate_decentration_offset(self, current_diameter: float) -> Position3D:
         """Calculate pupil decentration offset based on current diameter.

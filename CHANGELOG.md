@@ -272,6 +272,15 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `cornea.get_corneal_depth()` and `cornea.get_scale_factor()`. Now they are `cornea.apex_position`,
   `cornea.posterior_center`, `cornea.corneal_depth` and `cornea.scale_factor`, without brackets.
 
+- **Changed: the radii, the diameter, the noncircularity and the boundary points of a pupil are read as properties.**
+  Before, they were read with a call: `pupil.get_radii()`, `pupil.get_diameter()`, `pupil.get_noncircularity()` and
+  `pupil.get_boundary_points()`. Now they are `pupil.radii`, `pupil.diameter`, `pupil.noncircularity` and
+  `pupil.boundary_points`, without brackets. `get_boundary_points(n)` also took the number of points. For another
+  number of points, set `pupil.n`.
+
+- **Removed: `Pupil.get_center_world_coords`.**
+  The center of the pupil in world coordinates is `eye.pupil_center_in_world`.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

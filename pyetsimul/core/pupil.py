@@ -11,7 +11,7 @@ import numpy as np
 
 from pyetsimul.log import info, table
 
-from ..types import Direction3D, Position3D, TransformationMatrix
+from ..types import Direction3D, Position3D
 from .default_configs import PupilDefaults
 
 
@@ -49,26 +49,20 @@ class Pupil(ABC):
         self.y_pupil = y_pupil
         self.n = n  # Number of boundary points for this pupil
 
+    @property
     @abstractmethod
-    def get_boundary_points(self, n: int | None = None) -> np.ndarray:
-        """Generate pupil boundary points.
-
-        Args:
-            n: Number of boundary points (defaults to self.n if not provided)
+    def boundary_points(self) -> np.ndarray:
+        """Points on the pupil boundary, in eye-local coordinates.
 
         Returns:
             4xn matrix of points on pupil boundary (homogeneous coordinates)
 
         """
 
+    @property
     @abstractmethod
-    def get_radii(self) -> tuple[float, float]:
-        """Get pupil radii from both axes.
-
-        Returns:
-            Tuple of (x_radius, y_radius) in mm
-
-        """
+    def radii(self) -> tuple[float, float]:
+        """The two radii of the pupil, (x_radius, y_radius) in mm."""
 
     @abstractmethod
     def set_radii(self, x_radius: float, y_radius: float) -> None:
@@ -89,56 +83,33 @@ class Pupil(ABC):
 
         """
 
+    @property
     @abstractmethod
-    def get_diameter(self) -> float:
-        """Get pupil diameter.
-
-        Returns:
-            Pupil diameter in mm
-
-        """
+    def diameter(self) -> float:
+        """The diameter of the pupil in mm."""
 
     @abstractmethod
     def serialize(self) -> dict:
         """Serialize to dictionary representation."""
 
-    def get_center_world_coords(self, eye_transform: TransformationMatrix) -> Position3D:
-        """Get pupil center in world coordinates.
+    @property
+    def noncircularity(self) -> float:
+        """Noncircularity of the pupil outline (Wyatt, 1995).
 
-        Transforms pupil center from eye coordinates to world coordinates.
-
-        Args:
-            eye_transform: 4x4 transformation matrix from eye to world coordinates
-
-        Returns:
-            Pupil center position in world coordinates
-
-        """
-        world_homogeneous = eye_transform @ np.array(self.pos_pupil)
-        return Position3D.from_array(world_homogeneous)
-
-    def get_noncircularity(self) -> float:  # noqa: PLR6301
-        """Calculate noncircularity.
-
-        Default implementation returns 0.0 (perfect circle).
-        Subclasses can override for more sophisticated calculations.
-
-        Returns:
-            Noncircularity value (0.0 for perfect circle)
-
+        Only the realistic pupil calculates it. The other pupils give 0.
         """
         return 0.0
 
     def __str__(self) -> str:
         """Basic string representation of the pupil."""
         pos = self.pos_pupil
-        x_radius, y_radius = self.get_radii()
+        x_radius, y_radius = self.radii
         return f"{self.__class__.__name__}(pos=({pos.x:.1f}, {pos.y:.1f}, {pos.z:.1f})mm, r=({x_radius:.1f}, {y_radius:.1f})mm)"
 
     def pprint(self) -> None:
         """Print detailed pupil parameters in a formatted table."""
         pos = self.pos_pupil
-        x_radius, y_radius = self.get_radii()
+        x_radius, y_radius = self.radii
 
         # Base parameters
         data = [
@@ -147,7 +118,7 @@ class Pupil(ABC):
             ["X-axis radius (mm)", f"{x_radius:.3f}"],
             ["Y-axis radius (mm)", f"{y_radius:.3f}"],
             ["Boundary points", str(self.n)],
-            ["Noncircularity", f"{self.get_noncircularity():.6f}"],
+            ["Noncircularity", f"{self.noncircularity:.6f}"],
         ]
 
         # Add RealisticPupil-specific parameters
@@ -192,17 +163,15 @@ class EllipticalPupil(Pupil):
         self.aspect_ratio = aspect_ratio  # major/minor; 1.0 = circle
         self.aspect_angle = aspect_angle  # major-axis orientation (rad); 0 = +x (horizontal)
 
-    def get_boundary_points(self, n: int | None = None) -> np.ndarray:
-        """Generate elliptical pupil boundary points using parametric representation.
-
-        Args:
-            n: Number of boundary points (defaults to self.n if not provided)
+    @property
+    def boundary_points(self) -> np.ndarray:
+        """Points on the elliptical pupil boundary, from its parametric representation.
 
         Returns:
             4xn matrix of points on pupil boundary (homogeneous coordinates)
 
         """
-        n_points = self.n if n is None else n
+        n_points = self.n
         alpha = 2 * np.pi * np.arange(n_points) / n_points
 
         # Convert to homogeneous arrays for computation
@@ -219,13 +188,9 @@ class EllipticalPupil(Pupil):
 
         return pupil_points
 
-    def get_radii(self) -> tuple[float, float]:
-        """Get pupil radii from both axes.
-
-        Returns:
-            Tuple of (x_radius, y_radius) in mm
-
-        """
+    @property
+    def radii(self) -> tuple[float, float]:
+        """The radii along the two axes of the pupil, (x_radius, y_radius) in mm."""
         x_radius = self.x_pupil.magnitude()
         y_radius = self.y_pupil.magnitude()
         return x_radius, y_radius
@@ -257,16 +222,10 @@ class EllipticalPupil(Pupil):
         self.x_pupil = Direction3D(major * cos_a, major * sin_a, 0.0)
         self.y_pupil = Direction3D(-minor * sin_a, minor * cos_a, 0.0)
 
-    def get_diameter(self) -> float:
-        """Get pupil diameter.
-
-        For elliptical pupils, returns average diameter.
-
-        Returns:
-            Pupil diameter in mm
-
-        """
-        x_radius, y_radius = self.get_radii()
+    @property
+    def diameter(self) -> float:
+        """The pupil diameter in mm, the mean of the diameters along the two axes."""
+        x_radius, y_radius = self.radii
         return x_radius + y_radius
 
     def serialize(self) -> dict:
@@ -460,17 +419,15 @@ class RealisticPupil(Pupil):
         """
         self._set_radius(diameter / 2)
 
-    def get_boundary_points(self, n: int | None = None) -> np.ndarray:
-        """Generate realistic pupil boundary points using Fourier series.
-
-        Args:
-            n: Number of boundary points (defaults to self.n if not provided)
+    @property
+    def boundary_points(self) -> np.ndarray:
+        """Points on the realistic pupil boundary, from its Fourier series.
 
         Returns:
             4xn matrix of points on pupil boundary (homogeneous coordinates)
 
         """
-        n_points = self.n if n is None else n
+        n_points = self.n
         theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False)
 
         # Start with average radius (in mm)
@@ -496,15 +453,9 @@ class RealisticPupil(Pupil):
 
         return pupil_points
 
-    def get_radii(self) -> tuple[float, float]:
-        """Get pupil radii from both axes.
-
-        For realistic pupil, both are the mean radius.
-
-        Returns:
-            Tuple of (x_radius, y_radius) in mm
-
-        """
+    @property
+    def radii(self) -> tuple[float, float]:
+        """The mean radius of the pupil for both axes, (x_radius, y_radius) in mm."""
         return self._radius, self._radius
 
     def set_radii(self, x_radius: float, y_radius: float) -> None:
@@ -518,22 +469,14 @@ class RealisticPupil(Pupil):
         # For realistic pupil, the mean of the two radii is the mean radius
         self._set_radius((x_radius + y_radius) / 2)
 
-    def get_diameter(self) -> float:
-        """Get pupil diameter.
-
-        Returns:
-            Pupil diameter in mm (twice the mean radius)
-
-        """
+    @property
+    def diameter(self) -> float:
+        """The pupil diameter in mm, twice the mean radius."""
         return self._radius * 2
 
-    def get_noncircularity(self) -> float:
-        """Calculate actual noncircularity using Wyatt (1995) exact formula.
-
-        Returns:
-            Noncircularity value using paper's formula: NC² = (1/2) * Σ(rₙ/r_ave)² for n=2 to N
-
-        """
+    @property
+    def noncircularity(self) -> float:
+        """Noncircularity of the outline by the formula of Wyatt (1995), NC² = (1/2) * Σ(rₙ/r_ave)² for n=2 to N."""
         # Paper's formula: NC² = (1/2) * Σ(rₙ/r_ave)² for n=2 to N
         # Where rₙ are the harmonic amplitudes
         nc_squared = 0.5 * (self.r2 / self._radius) ** 2
@@ -610,8 +553,9 @@ class ContourPupil(Pupil):
             len(pts) if n is None else n,
         )
 
-    def get_boundary_points(self, n: int | None = None) -> np.ndarray:  # noqa: ARG002
-        """4xN homogeneous boundary points (the stored contour at the current diameter); ``n`` is ignored."""
+    @property
+    def boundary_points(self) -> np.ndarray:
+        """4xN homogeneous boundary points, the stored contour at the current diameter."""
         pts = self._unit * self._radius
         out = np.ones((4, pts.shape[0]))
         out[0, :] = self.pos_pupil.x + pts[:, 0]
@@ -619,7 +563,8 @@ class ContourPupil(Pupil):
         out[2, :] = self.pos_pupil.z
         return out
 
-    def get_radii(self) -> tuple[float, float]:
+    @property
+    def radii(self) -> tuple[float, float]:
         """Mean radius on both axes (the contour carries the shape, not these)."""
         return self._radius, self._radius
 
@@ -631,7 +576,8 @@ class ContourPupil(Pupil):
         """Scale the contour to the given mean diameter (shape preserved)."""
         self._radius = diameter / 2.0
 
-    def get_diameter(self) -> float:
+    @property
+    def diameter(self) -> float:
         """Mean diameter of the contour."""
         return 2.0 * self._radius
 
