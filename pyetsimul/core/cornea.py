@@ -136,10 +136,11 @@ class Cornea(ABC):
     _rotation_matrix: np.ndarray | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self, center_init: Position3D | None) -> None:
-        """Take the center if one is given, and check the tear film setting.
+        """Take the center if one is given, and check the tear film setting and the limbus.
 
         Raises:
-            ValueError: If a tear film is requested without the posterior surface.
+            ValueError: If a tear film is requested without the posterior surface, or the anterior surface is
+                never as wide as the limbus diameter.
 
         """
         if center_init is not None:
@@ -148,6 +149,8 @@ class Cornea(ABC):
             raise ValueError(
                 "The tear film is modeled only with the posterior surface: set use_posterior_surface=True."
             )
+        # A limbus that does not fit on the anterior surface raises here rather than on first use.
+        _limbus_depth(self.anterior_radius, self._anterior_conic_k(), self.limbus_diameter)
 
     @property
     def center(self) -> Position3D:
@@ -356,6 +359,29 @@ class Cornea(ABC):
     # ---------------------------------------------------------------------------
     # The limbus: a plane in eye-local coordinates that the tilt of the corneal surfaces does not move
     # ---------------------------------------------------------------------------
+
+    @property
+    def corneal_depth(self) -> float:
+        """Depth of the limbus behind the anterior apex in mm: where the anterior surface is limbus_diameter wide.
+
+        Raises:
+            ValueError: If the anterior surface is never as wide as the limbus diameter.
+
+        """
+        return _limbus_depth(self.anterior_radius, self._anterior_conic_k(), self.limbus_diameter)
+
+    def diameter_at_depth(self, depth: float) -> float:
+        """Diameter of the anterior surface ``depth`` mm behind the apex, in mm.
+
+        The diameter follows from the current anterior radius and conic constant. To place the limbus at a
+        depth, set those first and then ``limbus_diameter = diameter_at_depth(depth)``. A shape changed
+        afterwards keeps the limbus diameter and moves its depth.
+
+        Raises:
+            ValueError: If the depth is not between the apex and the widest point of the surface.
+
+        """
+        return _anterior_diameter_at_depth(self.anterior_radius, self._anterior_conic_k(), depth)
 
     def _limbus_plane(self) -> tuple[np.ndarray, np.ndarray]:
         """The plane of the limbus, given by its center and the direction it faces.
@@ -572,18 +598,6 @@ class SphericalCornea(Cornea):
     _thickness_default: float = CorneaDefaults.THICKNESS
     _limbus_diameter_default: float = CorneaDefaults.LIMBUS_DIAMETER
 
-    def __post_init__(self, center_init: Position3D | None) -> None:
-        """Initialize spherical cornea and check that the limbus fits on it.
-
-        Raises:
-            ValueError: If a tear film is requested without the posterior surface, or the sphere is narrower than
-                the limbus diameter.
-
-        """
-        super().__post_init__(center_init)
-        # A limbus that does not fit on the sphere raises here rather than on first use.
-        _limbus_depth(self.anterior_radius, 0.0, self.limbus_diameter)
-
     @property
     def limbus_diameter(self) -> float:
         """Diameter of the limbus in mm, scaled from the reference value.
@@ -682,32 +696,9 @@ class SphericalCornea(Cornea):
             return 1.0
         return self.anterior_radius / self._r_cornea_default
 
-    @property
-    def corneal_depth(self) -> float:
-        """Depth of the limbus behind the anterior apex in mm: where the anterior sphere is limbus_diameter wide.
-
-        Raises:
-            ValueError: If the sphere is narrower than the limbus diameter.
-
-        """
-        return _limbus_depth(self.anterior_radius, 0.0, self.limbus_diameter)
-
     def _anterior_conic_k(self) -> float:  # noqa: PLR6301
         """Conic constant of the anterior sphere, 0."""
         return 0.0
-
-    def diameter_at_depth(self, depth: float) -> float:
-        """Diameter of the anterior sphere ``depth`` mm behind the apex, in mm.
-
-        The diameter follows from the current anterior radius. To place the limbus at a depth, set the radius
-        first and then ``limbus_diameter = diameter_at_depth(depth)``. A radius changed afterwards keeps the
-        limbus diameter and moves its depth.
-
-        Raises:
-            ValueError: If the depth is not between the apex and the widest point of the sphere.
-
-        """
-        return _anterior_diameter_at_depth(self.anterior_radius, 0.0, depth)
 
     def anterior_surface(self) -> SphereSurface:
         """The anterior sphere, in the cornea's own frame."""
@@ -795,32 +786,9 @@ class ConicCornea(Cornea):
         apex_z = -self.anterior_radius / (1 + self.anterior_k)
         return Position3D(self.center.x, self.center.y, self.center.z + apex_z)
 
-    @property
-    def corneal_depth(self) -> float:
-        """Depth of the limbus behind the anterior apex in mm: where the anterior surface is limbus_diameter wide.
-
-        Raises:
-            ValueError: If the anterior surface is never as wide as the limbus diameter.
-
-        """
-        return _limbus_depth(self.anterior_radius, self.anterior_k, self.limbus_diameter)
-
     def _anterior_conic_k(self) -> float:
         """Conic constant of the anterior surface, or of the conic a toric surface is built on."""
         return self.anterior_k
-
-    def diameter_at_depth(self, depth: float) -> float:
-        """Diameter of the anterior surface ``depth`` mm behind the apex, in mm.
-
-        The diameter follows from the current anterior radius and conic constant. To place the limbus at a
-        depth, set those first and then ``limbus_diameter = diameter_at_depth(depth)``. A shape changed
-        afterwards keeps the limbus diameter and moves its depth.
-
-        Raises:
-            ValueError: If the depth is not between the apex and the widest point of the surface.
-
-        """
-        return _anterior_diameter_at_depth(self.anterior_radius, self.anterior_k, depth)
 
     @property
     def scale_factor(self) -> float:
@@ -878,8 +846,6 @@ class ConicCornea(Cornea):
             warning(f"anterior (1+k) = {anterior_1_plus_k} ≤ 0 may cause numerical issues in conic calculations")
         if posterior_1_plus_k <= 0:
             warning(f"posterior (1+k) = {posterior_1_plus_k} ≤ 0 may cause numerical issues in conic calculations")
-        # A limbus that does not fit on the anterior surface raises here rather than on first use.
-        _limbus_depth(self.anterior_radius, self.anterior_k, self.limbus_diameter)
 
     @staticmethod
     def _anterior_lateral_coeffs() -> tuple[float, float, float]:
