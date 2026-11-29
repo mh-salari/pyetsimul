@@ -194,6 +194,14 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `"center_of_mass"`. Now they are removed. Call `calculate_pupil_center_methods(eye, camera, center_method=...)` with
   the method you want.
 
+- **Changed: the point generators of the anatomy plot are in `pyetsimul.visualization.anatomy_points`.**
+  Before, they were in three modules of `pyetsimul.utils`, namely `surface_points`, `eye_surface_points` and
+  `eyelid_surface_points`. Now `generate_corneal_surface_points`, `get_transformed_corneal_landmarks`,
+  `generate_eyelid_points_local`, `generate_eyelid_opening_edge_local` and `transform_eyelid_points_to_world` are in
+  `pyetsimul.visualization.anatomy_points`, and the three modules are removed.
+  `generate_corneal_surface_points(eye, surface_type, n_points)` no longer takes an intersection function.
+  `pyetsimul.utils.surface_points.generate` is removed without a replacement.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

@@ -1,19 +1,89 @@
-"""Eyelid surface point generation utilities.
-
-Provides functions for generating eyelid surface points and opening boundaries
-for visualization and analysis.
-"""
-
-from __future__ import annotations
-
-from typing import TYPE_CHECKING
+"""Points on the cornea and on the eyelid of an eye, for the anatomy plot."""
 
 import numpy as np
 
+from ..core import Eye, Eyelid
+from ..optics.surfaces import Surface
 from ..types import Position3D
 
-if TYPE_CHECKING:
-    from ..core import Eyelid
+# ---------------------------------------------------------------------------
+# Cornea
+# ---------------------------------------------------------------------------
+
+
+def _points_over_surface(surface: Surface, n_points: int) -> np.ndarray:
+    """Points spread over a surface, as an (N, 3) array.
+
+    The points lie in a grid of directions from the centre of the surface, on both sides of it. ``n_points`` is
+    the number of directions along each side of the grid.
+    """
+    sample_range = np.linspace(-0.8, 0.8, n_points)
+    x_norm, y_norm, z_norm = np.meshgrid(sample_range, sample_range, np.array([-0.5, 0.5]), indexing="ij")
+    directions = np.column_stack([x_norm.ravel(), y_norm.ravel(), z_norm.ravel()])
+    points, found = surface.point_along(directions)
+    return np.unique(points[found], axis=0)
+
+
+def generate_corneal_surface_points(eye: Eye, surface_type: str = "anterior", n_points: int = 50) -> np.ndarray:
+    """Generate points on a corneal surface in world coordinates.
+
+    The points are built in the cornea's own frame and taken to the world with ``eye.cornea_trans``, so they
+    follow the tilt of the cornea.
+
+    Args:
+        eye: Eye object with cornea and transformation matrix
+        surface_type: "anterior" or "posterior" surface
+        n_points: Number of sampling points per dimension
+
+    Returns:
+        points: (N, 3) array of surface points in world coordinates
+
+    """
+    if surface_type == "anterior":
+        surface = eye.cornea.anterior_surface()
+    elif surface_type == "posterior":
+        surface = eye.cornea.posterior_surface()
+    else:
+        raise ValueError(f"Unknown surface_type '{surface_type}'. Use 'anterior' or 'posterior'")
+
+    local_points = _points_over_surface(surface, n_points)
+    local_homogeneous = np.column_stack([local_points, np.ones(len(local_points))])
+    return (eye.cornea_trans @ local_homogeneous.T).T[:, :3]
+
+
+def get_transformed_corneal_landmarks(eye: Eye) -> dict[str, Position3D]:
+    """Get corneal landmark positions transformed to world coordinates, following the tilt of the cornea.
+
+    Args:
+        eye: Eye object with cornea and transformation matrix
+
+    Returns:
+        dict: Dictionary with world-coordinate positions of corneal landmarks
+
+    """
+    # Get local positions
+    anterior_center_local = eye.cornea.center
+    posterior_center_local = eye.cornea.get_posterior_center()
+    apex_local = eye.cornea.get_apex_position()
+
+    landmarks = {}
+
+    # Transform each landmark to world coordinates
+    for name, pos_local in [
+        ("anterior_center", anterior_center_local),
+        ("posterior_center", posterior_center_local),
+        ("apex", apex_local),
+    ]:
+        pos_homogeneous = np.array([pos_local.x, pos_local.y, pos_local.z, 1.0])
+        pos_world_homogeneous = eye.cornea_trans @ pos_homogeneous
+        landmarks[name] = Position3D(pos_world_homogeneous[0], pos_world_homogeneous[1], pos_world_homogeneous[2])
+
+    return landmarks
+
+
+# ---------------------------------------------------------------------------
+# Eyelid
+# ---------------------------------------------------------------------------
 
 
 def generate_eyelid_points_local(

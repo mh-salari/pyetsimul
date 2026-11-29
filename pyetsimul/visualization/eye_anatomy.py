@@ -15,8 +15,12 @@ import numpy as np
 from ..core import Eye
 from ..core.rotation_center import EyeballCenter
 from ..types import Direction3D, Position3D
-from ..utils.eye_surface_points import generate_corneal_surface_points, get_transformed_corneal_landmarks
-from ..utils.eyelid_surface_points import generate_eyelid_opening_edge_local, transform_eyelid_points_to_world
+from .anatomy_points import (
+    generate_corneal_surface_points,
+    generate_eyelid_opening_edge_local,
+    get_transformed_corneal_landmarks,
+    transform_eyelid_points_to_world,
+)
 from .plot_config import create_plot_config
 from .transforms import transform_surface
 

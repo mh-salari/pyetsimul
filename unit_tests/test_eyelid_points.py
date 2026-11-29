@@ -5,7 +5,7 @@ import numpy.testing as npt
 
 from pyetsimul.core import Eyelid
 from pyetsimul.types import Position3D
-from pyetsimul.utils.eyelid_surface_points import generate_eyelid_points_local
+from pyetsimul.visualization.anatomy_points import generate_eyelid_points_local
 
 RADIUS = 12.375
 N_POINTS = 800

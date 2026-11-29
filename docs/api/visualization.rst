@@ -91,6 +91,14 @@ Coordinate Utilities
    :undoc-members:
    :show-inheritance:
 
+Anatomy Points
+--------------
+
+.. automodule:: pyetsimul.visualization.anatomy_points
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 Transforms
 ----------
 
