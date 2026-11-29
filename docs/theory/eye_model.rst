@@ -233,22 +233,73 @@ observations by Nystrom et al. (2024) [8] that spontaneous blinks are dominated 
 eyelid motion while the lower eyelid remains approximately stationary, the lower edge position
 is fixed and only the upper eyelid position varies to control opening height.
 
-The eyelid is modeled as a spherical surface centered at the eye's rotation center with radius
+The eyelid is modeled as a spherical surface centered at the center of the eyeball with radius
 equal to half the eye axial length. The visible aperture is approximated by an ellipse in the
-eye's frontal plane, with fixed horizontal width and variable vertical height. The openness
-parameter :math:`o \in [0,1]` controls the ellipse height, where :math:`o=0` represents a
-closed eyelid and :math:`o=1` represents full opening.
+frontal plane. By default the ellipse is 32.7 mm wide, the width between the two corners of the
+eye that Eze et al. (2013) [14] measured in 1000 eyes of 500 adults. The height of the ellipse is
+the distance between the lower and the upper lid margin.
 
-A point :math:`(x,y)` in the eye coordinate system is visible (not occluded) if it falls
-inside the elliptical opening:
+The two lid margins are positioned relative to the center of the pupil. For an eye that looks
+straight ahead, the upper lid margin is 4.1 mm above the pupil center and the lower lid margin is
+6.6 mm below it. Mastropietro et al. (2009) [15] measured these two distances in 10 people. The
+opening is then 10.7 mm high, close to the 10.6 mm that Eze et al. (2013) [14] and the 10.9 mm
+that Hall et al. (2011) [16] measured.
+
+When the eye looks up or down, both lids follow it. Mastropietro et al. (2009) [15] measured the
+two distances at seven vertical gaze angles (table below). Between two measured angles the
+simulator interpolates linearly. Beyond 30°, where the measurements end, it uses the distances at
+30°. A horizontal eye rotation does not move the lids.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 35 35
+
+   * - Vertical gaze angle
+     - Pupil center to upper lid margin (mm)
+     - Pupil center to lower lid margin (mm)
+   * - 30° down
+     - 3.1
+     - 4.8
+   * - 20° down
+     - 3.4 (from Figure 1)
+     - 5.3
+   * - 10° down
+     - 3.85 (from Figure 1)
+     - 5.75 (from Figure 1)
+   * - straight ahead
+     - 4.1
+     - 6.6
+   * - 10° up
+     - 3.65 (from Figure 1)
+     - 7.55 (from Figure 1)
+   * - 20° up
+     - 3.13
+     - 8.5
+   * - 30° up
+     - 2.55
+     - 9.0
+
+The values marked "from Figure 1" are read from Figure 1 of Mastropietro et al. (2009) [15]. The
+text of the paper states the other values.
+
+The width and the two distances at straight gaze can be changed on the eyelid with ``width``,
+``upper_margin`` and ``lower_margin``. The change of each distance with the gaze angle stays as
+measured and is added to the value that was set.
+
+The openness parameter :math:`o \in [0,1]` sets the position of the upper lid margin, where
+:math:`o=0` represents a closed eyelid and :math:`o=1` the open eye described above.
+
+A point :math:`(x,y)` in the coordinate system of the eyelid is visible (not occluded) if it
+falls inside the elliptical opening:
 
 .. math::
 
    \left(\frac{x}{w/2}\right)^2 + \left(\frac{y - y_{\text{center}}}{h/2}\right)^2 \le 1
 
-where :math:`w` is the fixed ellipse width, :math:`h = o \cdot h_{\max}` is the
-openness-dependent height, and :math:`y_{\text{center}}` is the vertical offset that keeps
-the lower edge fixed.
+where :math:`w` is the ellipse width, :math:`h = o \cdot h_{\max}` is the openness-dependent
+height, :math:`h_{\max}` is the height of the opening at :math:`o=1`, and
+:math:`y_{\text{center}}` is the height of the center of the ellipse, halfway between the two lid
+margins.
 
 ----
 
@@ -265,3 +316,6 @@ the lower edge fixed.
 | [11] Pande, M., & Hillman, J. S. (1993). Optical zone centration in keratorefractive surgery: entrance pupil center, visual axis, coaxially sighted corneal reflex, or geometric corneal center? *Ophthalmology*, 100(8), 1230-1237.
 | [12] Yang, Y., Thompson, K., & Burns, S. A. (2002). Pupil location under mesopic, photopic, and pharmacologically dilated conditions. *Investigative Ophthalmology & Visual Science*, 43(7), 2508-2512.
 | [13] Niknahad, A., Son, H.-S., Auffarth, G. U., Blöck, L., Savini, G., Coutinho, C. P., Fernández, J., & Łabuz, G. (2025). Multicenter European data of anatomical parameters of the anterior eye segment measured with an optical biometer. *Journal of Clinical Medicine*, 14(22), 8192.
+| [14] Eze, B. I., Uche, J. N., Shiweobi, J. O., & Mba, C. N. (2013). Oculopalpebral dimensions of adult Nigerians: report from the Enugu Normative Ocular Anthropometry Study. *Medical Principles and Practice*, 22(1), 75-79.
+| [15] Mastropietro, D. A., Alves, L. A., & Cruz, A. A. V. (2009). Posicionamento palpebral superior e inferior em diferentes graus de rotação ocular ao longo do meridiano vertical [Upper and lower eyelid position in different degrees of downgaze and upgaze]. *Arquivos Brasileiros de Oftalmologia*, 72(6), 771-775.
+| [16] Hall, L. A., Young, G., Wolffsohn, J. S., & Riley, C. (2011). The influence of corneoscleral topography on soft contact lens fit. *Investigative Ophthalmology & Visual Science*, 52(9), 6801-6806.

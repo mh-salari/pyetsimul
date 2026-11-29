@@ -261,7 +261,8 @@ What the Rotation Leaves Alone
 
 The cornea, the pupil, and every optical surface keep their eye-local geometry through any
 rotation. The eyelid keeps its own transform, anchored to the rest placement and the rest
-orientation, because it is fixed to the face rather than to the globe.
+orientation, because it is fixed to the face rather than to the globe. Its two lid margins move
+up and down with the pupil when the eye looks up or down, as described under Eyelid Occlusion.
 
 The translation still changes what the camera records. Because the camera views the pupil
 obliquely, moving the globe shifts the imaged pupil ellipse and the corneal reflection, which
