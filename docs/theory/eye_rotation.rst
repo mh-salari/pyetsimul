@@ -18,9 +18,10 @@ the optics. In every case the eye moves as a rigid body, so only its pose change
    eye-local coordinates. The **visual axis** runs from the fovea to the fixation point,
    separated from the optical axis by the foveal displacement angles
    :math:`\alpha_{\text{fovea}}` (horizontal) and :math:`\beta_{\text{fovea}}` (vertical). The
-   two coincide when foveal displacement is disabled. The fovea is temporal in both eyes, so
-   the visual axis tilts nasally and the horizontal angle changes sign between the left and the
-   right eye. :doc:`coordinate_systems` sets out the eye frame both axes live in.
+   two coincide when foveal displacement is disabled. The fovea is temporal to and below the
+   optical axis in both eyes, so the visual axis tilts nasally and upward [7, 8], and the
+   horizontal angle changes sign between the left and the right eye. :doc:`coordinate_systems`
+   sets out the eye frame both axes live in.
 
 Listing's Law
 -------------
@@ -293,3 +294,5 @@ Defaults by Eye Model
 | [4] Atchison, D. A., & Smith, G. (2023). *Optics of the Human Eye* (2nd ed.), Section 1.7. CRC Press.
 | [5] Fry, G. A., & Hill, W. W. (1962). The center of rotation of the eye. *Optometry and Vision Science*, 39(11), 581-595.
 | [6] Fry, G. A., & Hill, W. W. (1963). The mechanics of elevating the eye. *Optometry and Vision Science*, 40(12), 707-716.
+| [7] Abass, A., Vinciguerra, R., Lopes, B. T., Bao, F., Vinciguerra, P., Ambrósio, R., & Elsheikh, A. (2018). Positions of ocular geometrical and visual axes in Brazilian, Chinese and Italian populations. *Current Eye Research*, 43(11), 1404-1414.
+| [8] Yang, Y., Thompson, K., & Burns, S. A. (2002). Pupil location under mesopic, photopic, and pharmacologically dilated conditions. *Investigative Ophthalmology & Visual Science*, 43(7), 2508-2512.

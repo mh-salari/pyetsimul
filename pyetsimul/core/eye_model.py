@@ -52,8 +52,8 @@ class EyeModel:
     # Angle kappa (visual-axis offset from the optical axis; magnitudes, signed per eye side)
     # ---------------------------------------------------------------------------
     fovea_displacement: bool = True  # whether the visual axis is offset from the optical axis
-    fovea_alpha_deg: float = EyeAnatomyDefaults.FOVEA_ALPHA_DEG  # horizontal kappa magnitude
-    fovea_beta_deg: float = EyeAnatomyDefaults.FOVEA_BETA_DEG  # vertical kappa
+    fovea_alpha_deg: float = EyeAnatomyDefaults.FOVEA_ALPHA_DEG  # horizontal kappa magnitude: visual axis nasal
+    fovea_beta_deg: float = EyeAnatomyDefaults.FOVEA_BETA_DEG  # vertical kappa: positive is visual axis upward
 
     # ---------------------------------------------------------------------------
     # Gaze, rotation and eye-fixed surface orientation

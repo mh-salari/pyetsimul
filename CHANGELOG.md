@@ -126,6 +126,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   on the cornea; the default eye got no glint at all. Now it checks the point where the camera sees the mirror image
   on the corneal surface.
 
+- **Fixed: the visual axis pointed 2° below the optical axis instead of above it.**
+  The fovea lies temporal to and below the optical axis, so the visual axis leaves the eye nasally and upward
+  (Abass et al., 2018; Yang et al., 2002). Before, `fovea_position` put the fovea above the optical axis, and
+  `look_at` with the `visual_axis` or `line_of_sight` method and `set_rest_orientation_at_target` used a visual axis
+  that pointed downward. The `optical_then_kappa` method already turned the eye the right way. Now a positive
+  `fovea_beta_deg` means the visual axis is above the optical axis everywhere.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

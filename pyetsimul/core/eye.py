@@ -158,12 +158,15 @@ class Eye:
     def _visual_axis_local(self) -> np.ndarray:
         """Outward direction of the visual axis in eye-local coordinates, from the foveal displacement (angle kappa).
 
-        Without foveal displacement it is the optical axis.
+        The fovea lies temporal to and below the optical axis, so the visual axis leaves the eye turned nasally by
+        the horizontal angle and upward by the vertical angle: it meets the cornea in the nasal-superior quadrant
+        (Abass et al., 2018), and the glint of a fixated light lies nasal and superior to the corneal centre
+        (Yang et al., 2002). Without foveal displacement it is the optical axis.
         """
         if not self.model.fovea_displacement:
             return _OPTICAL_AXIS_LOCAL.copy()
         alpha, beta = self._signed_alpha_rad, np.radians(self.model.fovea_beta_deg)
-        return np.array([-np.sin(alpha) * np.cos(beta), -np.sin(beta), -np.cos(alpha) * np.cos(beta)])
+        return np.array([-np.sin(alpha) * np.cos(beta), np.sin(beta), -np.cos(alpha) * np.cos(beta)])
 
     def _orient_cornea(self) -> None:
         """Turn the corneal surfaces to the model's corneal tilt for this eye.
@@ -524,22 +527,11 @@ class Eye:
 
         # Eye-local visual axis direction (unit, pointing outward toward cornea), and the point of that axis
         # nearest the eye-local origin
+        v_local = self._visual_axis_local()
         if self.model.fovea_displacement:
-            alpha = self._signed_alpha_rad
-            beta = self.model.fovea_beta_deg * np.pi / 180.0
-            v_local = np.array(
-                [
-                    np.sin(alpha) * np.cos(beta),
-                    np.sin(beta),
-                    np.cos(alpha) * np.cos(beta),
-                ],
-                dtype=float,
-            )
-            v_local = -v_local / (np.linalg.norm(v_local) + 1e-12)
             # The visual axis runs from the fovea through the eyeball centre.
             axis_point = axis_point_nearest_origin(np.array([0.0, 0.0, self.eyeball_center_z], dtype=float), v_local)
         else:
-            v_local = np.array([0.0, 0.0, -1.0], dtype=float)
             axis_point = np.zeros(3)
 
         # Build local visual basis
@@ -1226,7 +1218,8 @@ class Eye:
         """Calculate the 3D position of the fovea on the retinal surface.
 
         The fovea sits on the retina, axial_length/2 behind the eyeball centre, with the x/y offset
-        set by the optional fovea-displacement (kappa) angles.
+        set by the optional fovea-displacement (kappa) angles: temporal by the horizontal angle and below the
+        optical axis by the vertical angle (Abass et al., 2018).
 
         Returns:
             Fovea position in eye coordinate system
@@ -1239,11 +1232,11 @@ class Eye:
         if self.model.fovea_displacement:
             # Convert displacement angles to radians
             alpha = self._signed_alpha_rad  # horizontal (temporal); sign set by eye side
-            beta = self.model.fovea_beta_deg * np.pi / 180.0  # Vertical (upward) displacement
+            beta = self.model.fovea_beta_deg * np.pi / 180.0  # vertical (downward) displacement
 
             # Calculate fovea position with displacement using spherical coordinates
             fovea_x = retina_distance * np.sin(alpha) * np.cos(beta)  # Temporal displacement
-            fovea_y = retina_distance * np.sin(beta)  # Vertical displacement
+            fovea_y = -retina_distance * np.sin(beta)  # the fovea is below the optical axis
             fovea_z = eyeball_center_z + retina_distance * np.cos(alpha) * np.cos(beta)  # Along optical axis
         else:
             # Fovea at optical axis center (no displacement)
