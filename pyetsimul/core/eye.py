@@ -352,6 +352,10 @@ class Eye:
         """
         return np.radians((-1.0 if self.which_eye == "left" else 1.0) * self.model.fovea_alpha_deg)
 
+    # ---------------------------------------------------------------------------
+    # Placement and orientation
+    # ---------------------------------------------------------------------------
+
     @property
     def orientation(self) -> RotationMatrix:
         """Get/set the eye's current orientation (3x3 rotation matrix).
@@ -627,45 +631,6 @@ class Eye:
         self.eyelid_trans[:3, 3] = [value.x, value.y, value.z]
         self._settle_pose()
 
-    def copy(self, **overrides: object) -> "Eye":
-        """Return a new Eye, optionally overriding model fields with a derived EyeModel.
-
-        Mirrors :meth:`EyeModel.copy` at the eye level: keyword overrides are forwarded to a derived
-        copy of the model, so the shared named model is never mutated, and the placement, rest
-        orientation, which_eye and hold_fixation carry over. Dynamic state -- a changed pupil size, the
-        current gaze target or held orientation, registered per-size shapes -- is not copied; the result is a
-        freshly built eye.
-        """
-        model = self.model.copy(**overrides) if overrides else self.model
-        new_eye = Eye(model=model, which_eye=self.which_eye, hold_fixation=self.hold_fixation)
-        new_eye.position = self.placement
-        if self._rest_definition is not None:
-            # Derived for the copy's model, as set_model does.
-            new_eye._rest_definition = self._rest_definition
-            new_eye._apply_rest_orientation(new_eye._rest_orientation_at_target(*self._rest_definition))
-        elif self._rest_orientation_explicitly_set:
-            new_eye.set_rest_orientation(self.rest_orientation)
-        return new_eye
-
-    def point_within_cornea(self, p: Position3D) -> bool:
-        """Check if a point lies within the corneal boundaries.
-
-        Transforms point to eye coordinates and validates against corneal geometry.
-
-        Args:
-            p: Point to test
-
-        Returns:
-            True if point lies within cornea boundaries
-
-        """
-        # Transform point to local eye coordinates
-        p_homogeneous = np.array(p)
-        p_local_homogeneous = np.linalg.solve(self.trans, p_homogeneous)
-        p_local = Position3D.from_array(p_local_homogeneous[:3])
-
-        return self.cornea.point_within_cornea(p_local)
-
     def look_at(self, target_position: Position3D, method: str | None = None) -> None:
         """Rotates an eye to look at a given position in space.
 
@@ -689,6 +654,10 @@ class Eye:
         self._current_target_point = target_position
         self._current_look_at_method = method
         self._held_orientation = None
+
+    # ---------------------------------------------------------------------------
+    # Pupil size, position and shape
+    # ---------------------------------------------------------------------------
 
     def get_pupil(self) -> PupilData:
         """Get pupil boundary points in world coordinates.
@@ -914,6 +883,29 @@ class Eye:
         """
         self._size_shapes[float(diameter)] = np.asarray(contour, dtype=float).reshape(-1, 2)
 
+    # ---------------------------------------------------------------------------
+    # Points on the visible cornea
+    # ---------------------------------------------------------------------------
+
+    def point_within_cornea(self, p: Position3D) -> bool:
+        """Check if a point lies within the corneal boundaries.
+
+        Transforms point to eye coordinates and validates against corneal geometry.
+
+        Args:
+            p: Point to test
+
+        Returns:
+            True if point lies within cornea boundaries
+
+        """
+        # Transform point to local eye coordinates
+        p_homogeneous = np.array(p)
+        p_local_homogeneous = np.linalg.solve(self.trans, p_homogeneous)
+        p_local = Position3D.from_array(p_local_homogeneous[:3])
+
+        return self.cornea.point_within_cornea(p_local)
+
     def point_within_eyelid(self, p: Position3D) -> bool:
         """Check if a point lies on eyelid skin (not the opening).
 
@@ -970,6 +962,10 @@ class Eye:
             if self.point_within_eyelid(Position3D(points[i, 0], points[i, 1], points[i, 2])):
                 within[i] = False
         return within
+
+    # ---------------------------------------------------------------------------
+    # Positions and angles of the anatomy
+    # ---------------------------------------------------------------------------
 
     @property
     def eyeball_center_z(self) -> float:
@@ -1044,6 +1040,30 @@ class Eye:
 
         # Convert to degrees
         return angle_kappa_rad * 180.0 / np.pi
+
+    # ---------------------------------------------------------------------------
+    # Copy, print, save and load
+    # ---------------------------------------------------------------------------
+
+    def copy(self, **overrides: object) -> "Eye":
+        """Return a new Eye, optionally overriding model fields with a derived EyeModel.
+
+        Mirrors :meth:`EyeModel.copy` at the eye level: keyword overrides are forwarded to a derived
+        copy of the model, so the shared named model is never mutated, and the placement, rest
+        orientation, which_eye and hold_fixation carry over. Dynamic state -- a changed pupil size, the
+        current gaze target or held orientation, registered per-size shapes -- is not copied; the result is a
+        freshly built eye.
+        """
+        model = self.model.copy(**overrides) if overrides else self.model
+        new_eye = Eye(model=model, which_eye=self.which_eye, hold_fixation=self.hold_fixation)
+        new_eye.position = self.placement
+        if self._rest_definition is not None:
+            # Derived for the copy's model, as set_model does.
+            new_eye._rest_definition = self._rest_definition
+            new_eye._apply_rest_orientation(new_eye._rest_orientation_at_target(*self._rest_definition))
+        elif self._rest_orientation_explicitly_set:
+            new_eye.set_rest_orientation(self.rest_orientation)
+        return new_eye
 
     def __str__(self) -> str:
         """Basic string representation of the eye."""
