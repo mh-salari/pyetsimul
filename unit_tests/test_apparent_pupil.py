@@ -13,9 +13,11 @@ from pyetsimul.optics.apparent_pupil import (
     solve_decentration_from_apparent,
 )
 from pyetsimul.optics.pupil_imaging import (
+    backproject_contour,
     calculate_pupil_center_from_boundary,
     calculate_pupil_diameter_from_boundary,
     get_pupil_image,
+    reverse_project_to_pupil_plane,
 )
 from pyetsimul.types import Point2D, Position3D
 
@@ -100,7 +102,7 @@ def test_pupil_with_an_apparent_size_looks_that_large(model: str) -> None:
 def test_resizing_the_pupil_does_not_take_a_registered_shape() -> None:
     """Setting a diameter takes the shape registered for it, and resizing to that diameter does not."""
     eye, _ = eye_and_camera()
-    eye.register_pupil_shape(4.0, wavy_contour(), apparent=False)
+    eye.register_pupil_shape(4.0, wavy_contour())
     eye.resize_pupil(4.0)
     assert isinstance(eye.pupil, EllipticalPupil)
     assert eye.get_pupil_diameter() == pytest.approx(4.0)
@@ -111,7 +113,7 @@ def test_resizing_the_pupil_does_not_take_a_registered_shape() -> None:
 def test_apparent_size_takes_the_shape_registered_for_it() -> None:
     """A pupil set to an apparent size takes the shape that is registered for that apparent size."""
     eye, camera = eye_and_camera()
-    eye.register_pupil_shape(4.0, wavy_contour(), apparent=False)
+    eye.register_pupil_shape(4.0, wavy_contour())
     set_apparent_pupil_diameter(eye, camera, 4.0)
     assert isinstance(eye.pupil, ContourPupil)
     assert eye.get_pupil_diameter() < 4.0
@@ -159,14 +161,37 @@ def test_back_projection_recovers_the_pupil_outline() -> None:
     in_image = get_pupil_image(eye, camera).boundary_points
     in_eye = eye.pupil.get_boundary_points()[:2].T
     assert len(in_image) == len(in_eye)
-    npt.assert_allclose(eye.backproject_contour(in_image, camera), in_eye, atol=1e-9)
+    npt.assert_allclose(backproject_contour(eye, camera, in_image), in_eye, atol=1e-9)
 
 
-def test_contour_in_eye_coordinates_is_returned_as_it_is() -> None:
-    """A contour that is not in the camera image is not taken through the cornea."""
-    eye, _ = eye_and_camera()
-    contour = wavy_contour()
-    npt.assert_array_equal(eye.backproject_contour(contour, apparent=False), contour)
+def test_search_and_ray_find_the_same_points_of_the_pupil_plane() -> None:
+    """The search through the forward projection and the ray through the cornea give the same points."""
+    eye, camera = eye_and_camera(target=Position3D(80, 0, -40))
+    in_image = get_pupil_image(eye, camera).boundary_points[::25]
+    by_search = reverse_project_to_pupil_plane(eye, camera, in_image)
+    npt.assert_allclose(by_search[:, :2], backproject_contour(eye, camera, in_image), atol=1e-8)
+    npt.assert_allclose(by_search[:, 2], eye.pupil.pos_pupil.z, atol=1e-8)
+
+
+def test_outline_beside_the_eye_cannot_be_taken_back() -> None:
+    """An image point whose ray passes beside the cornea raises an error."""
+    eye, camera = eye_and_camera()
+    centre = get_pupil_image(eye, camera).center
+    with pytest.raises(ValueError, match="back-projection failed"):
+        backproject_contour(eye, camera, [Point2D(centre.x + 400.0, centre.y)])
+
+
+def test_shape_from_an_outline_in_the_image_is_the_shape_of_the_pupil() -> None:
+    """A shape registered from the image outline of a pupil gives that pupil back when its size is set."""
+    eye, camera = eye_and_camera()
+    eye.set_pupil_from_contour(wavy_contour())
+    eye.resize_pupil(4.0)
+    outline = outline_around_its_centre(eye)
+
+    other, _ = eye_and_camera()
+    other.register_pupil_shape(4.0, backproject_contour(eye, camera, get_pupil_image(eye, camera).boundary_points))
+    other.set_pupil_diameter(4.0)
+    npt.assert_allclose(outline_around_its_centre(other), outline, atol=1e-8)
 
 
 def test_pupil_from_a_contour_has_its_shape_at_every_size() -> None:
@@ -176,7 +201,7 @@ def test_pupil_from_a_contour_has_its_shape_at_every_size() -> None:
     around_centre = contour - contour.mean(axis=0)
     mean_radius = np.hypot(around_centre[:, 0], around_centre[:, 1]).mean()
 
-    eye.set_pupil_from_contour(contour, apparent=False)
+    eye.set_pupil_from_contour(contour)
     assert isinstance(eye.pupil, ContourPupil)
     assert eye.get_pupil_diameter() == pytest.approx(2.0 * mean_radius)
     npt.assert_allclose(outline_around_its_centre(eye), around_centre, atol=1e-12)
@@ -193,7 +218,7 @@ def test_registered_shape_is_taken_when_its_size_is_set() -> None:
     around_centre = contour - contour.mean(axis=0)
     mean_radius = np.hypot(around_centre[:, 0], around_centre[:, 1]).mean()
 
-    eye.register_pupil_shape(4.0, contour, apparent=False)
+    eye.register_pupil_shape(4.0, contour)
     assert isinstance(eye.pupil, EllipticalPupil)
 
     eye.set_pupil_diameter(4.0)

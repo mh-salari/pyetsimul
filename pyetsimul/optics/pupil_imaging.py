@@ -9,7 +9,7 @@ from scipy.optimize import least_squares
 from scipy.spatial import ConvexHull
 from skimage.draw import polygon
 
-from ..types.geometry import Point2D, Position3D
+from ..types.geometry import Direction3D, Point2D, Position3D, Ray
 from ..types.imaging import PupilData
 
 if TYPE_CHECKING:
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 N_AIR = 1.0  # refractive index of the air in front of the eye
 MIN_ELLIPSE_POINTS = 5  # fewest points that determine an ellipse
+_MIN_AXIAL_DIRECTION = 1e-9  # a ray whose direction along the eye axis is smaller than this runs along the pupil plane
 PUPIL_CENTER_METHODS = ("ellipse", "convex_hull", "center_of_mass")
 
 # Back-projection of an image point to the pupil plane.
@@ -181,6 +182,60 @@ def project_point_to_image(
     if np.any(np.isnan(image_points[:, 0])):
         return None
     return Point2D(x=float(image_points[0, 0]), y=float(image_points[1, 0]))
+
+
+def _backproject_image_point(eye: "Eye", camera: "Camera", image_point: Point2D) -> tuple[float, float] | None:
+    """Eye-local (x, y) on the pupil plane that a camera image point maps to, through the cornea.
+
+    The image point is unprojected to a ray from the camera, the ray is refracted inward through the cornea, and
+    it is intersected with the pupil plane. The ray is carried in eye-local coordinates. Returns None if the ray
+    does not pass through the cornea to the pupil plane.
+    """
+    inv_transform = np.linalg.inv(eye.trans)
+    far_world = camera.unproject(image_point, 1.0)  # any positive distance; only the ray direction matters
+    camera_local = Position3D.from_array(
+        inv_transform @ np.array([camera.position.x, camera.position.y, camera.position.z, 1.0])
+    )
+    far_local = inv_transform @ np.array([far_world.x, far_world.y, far_world.z, 1.0])
+    direction = Direction3D(
+        far_local[0] - camera_local.x, far_local[1] - camera_local.y, far_local[2] - camera_local.z
+    ).normalize()
+    ray = Ray(origin=camera_local.to_point3d(), direction=direction)
+
+    refracted = eye.cornea.refract_ray_inward(ray, N_AIR, eye.cornea.refractive_index, eye.model.n_aqueous_humor)
+    if refracted is None:
+        return None
+
+    pupil_z = eye.pupil.pos_pupil.z
+    if abs(refracted.direction.z) < _MIN_AXIAL_DIRECTION:
+        return None
+    t = (pupil_z - refracted.origin.z) / refracted.direction.z
+    point = refracted.point_at(t)
+    return point.x, point.y
+
+
+def backproject_contour(eye: "Eye", camera: "Camera", boundary: list[Point2D]) -> np.ndarray:
+    """Take the outline of a pupil in a camera image back through the cornea to the pupil plane of the eye.
+
+    Each image point is followed as a ray from the camera, through the cornea, to the pupil plane, with the eye
+    in the orientation it has now.
+
+    Args:
+        eye: The eye that was imaged.
+        camera: The camera that produced the outline.
+        boundary: The points of the outline in the camera image.
+
+    Returns:
+        (N, 2) array of the points in the pupil plane, as eye-local x and y in mm.
+
+    Raises:
+        ValueError: If the ray of an image point does not reach the pupil plane through the cornea.
+
+    """
+    local = [_backproject_image_point(eye, camera, point) for point in boundary]
+    if any(point is None for point in local):
+        raise ValueError("Pupil contour back-projection failed for one or more boundary points.")
+    return np.array(local, dtype=float)
 
 
 def reverse_project_to_pupil_plane(eye: "Eye", camera: "Camera", image_points: list[Point2D]) -> np.ndarray:

@@ -5,17 +5,13 @@ Defines the Eye class, integrating cornea, pupil, fovea displacement, and gaze m
 
 import copy
 from dataclasses import dataclass, field, fields, replace
-from typing import TYPE_CHECKING
 
 import numpy as np
 
 from pyetsimul.log import info, table
 
 from ..geometry.listings_law import calculate_eye_rotation
-from ..optics.pupil_imaging import (
-    N_AIR,
-)
-from ..types import Direction3D, Point2D, Position3D, PupilData, Ray, RotationMatrix, TransformationMatrix, Vector3D
+from ..types import Direction3D, Position3D, PupilData, RotationMatrix, TransformationMatrix, Vector3D
 from .cornea import ConicCornea, Cornea, SphericalCornea
 from .default_configs import EyeAnatomyDefaults
 from .eye_model import EyeModel, get_eye_model
@@ -30,9 +26,6 @@ from .off_axis_pupil import OffAxisPupilConfig
 from .pupil import Pupil, RealisticPupilParams, create_pupil, deserialize_pupil
 from .pupil_decentration import PupilDecentrationConfig, PupilDecentrationRegistry
 from .rotation_center import EyeballCenter
-
-if TYPE_CHECKING:
-    from .camera import Camera
 
 # The optical axis in eye-local coordinates, which runs along the negative z-axis.
 _OPTICAL_AXIS_LOCAL = np.array([0.0, 0.0, -1.0])
@@ -893,97 +886,33 @@ class Eye:
         self.pupil.pos_pupil = Position3D(configured.x + offset.x, configured.y + offset.y, configured.z + offset.z)
         self._update_eyelid_gaze()
 
-    def _backproject_image_point(self, image_point: Point2D, camera: "Camera") -> tuple[float, float] | None:
-        """Eye-local (x, y) on the pupil plane that a camera image point maps to, through the cornea.
+    def set_pupil_from_contour(self, contour: np.ndarray) -> None:
+        """Replace the pupil with a ContourPupil that has the shape of a contour.
 
-        Inverse of the corneal projection used by get_pupil_image for a single point: the image
-        point is unprojected to a 3D ray, refracted inward through the cornea, and intersected with the
-        pupil plane. The ray is carried in eye-local coordinates, where the conic axis is aligned with the
-        Z-axis, so the returned coordinates are directly usable as pupil-plane offsets.
-
-        Args:
-            image_point: Boundary point in the camera image (Point2D, center-origin).
-            camera: Camera that produced the image point.
-
-        Returns:
-            Eye-local (x, y) on the pupil plane, or None if the back-projected ray does not pass through.
-
-        """
-        inv_transform = np.linalg.inv(self.trans)
-        far_world = camera.unproject(image_point, 1.0)  # any positive distance; only the ray direction matters
-        camera_local = Position3D.from_array(
-            inv_transform @ np.array([camera.position.x, camera.position.y, camera.position.z, 1.0])
-        )
-        far_local = inv_transform @ np.array([far_world.x, far_world.y, far_world.z, 1.0])
-        direction = Direction3D(
-            far_local[0] - camera_local.x, far_local[1] - camera_local.y, far_local[2] - camera_local.z
-        ).normalize()
-        ray = Ray(origin=camera_local.to_point3d(), direction=direction)
-
-        refracted = self.cornea.refract_ray_inward(
-            ray, N_AIR, self.cornea.refractive_index, self.model.n_aqueous_humor
-        )
-        if refracted is None:
-            return None
-
-        pupil_z = self.pupil.pos_pupil.z
-        if abs(refracted.direction.z) < 1e-9:
-            return None
-        t = (pupil_z - refracted.origin.z) / refracted.direction.z
-        point = refracted.point_at(t)
-        return point.x, point.y
-
-    def backproject_contour(
-        self, boundary: "list[Point2D] | np.ndarray", camera: "Camera | None" = None, apparent: bool = True
-    ) -> np.ndarray:
-        """Physical eye-local pupil-plane boundary (N x 2) for a measured pupil boundary.
-
-        When apparent is True, each image point is back-projected through this eye's cornea (the inverse
-        of the corneal projection) at the eye's current orientation; when False, the boundary is already
-        eye-local pupil-plane points and is returned unchanged. Raises if any apparent point does not
-        pass back through the cornea (no silent dropping).
+        The shape is the contour around its own centre. The size of the pupil and its decentration stay with
+        ``set_pupil_diameter`` and the decentration config, so a later ``set_pupil_diameter`` scales the contour
+        and keeps its shape.
 
         Args:
-            boundary: A list of Point2D in the camera image (apparent), or eye-local (x, y) points (N x 2).
-            camera: Camera that produced the boundary, required when apparent is True.
-            apparent: Whether boundary is in the camera image (True) or already eye-local (False).
+            contour: (N, 2) points of the outline in the pupil plane, as eye-local x and y in mm.
 
         """
-        if not apparent:
-            return np.asarray(boundary, dtype=float).reshape(-1, 2)
-        local = [self._backproject_image_point(p, camera) for p in boundary]
-        if any(point is None for point in local):
-            raise ValueError("Pupil contour back-projection failed for one or more boundary points.")
-        return np.array(local, dtype=float)
-
-    def set_pupil_from_contour(
-        self, boundary: "list[Point2D] | np.ndarray", camera: "Camera | None" = None, apparent: bool = True
-    ) -> None:
-        """Replace the pupil with a ContourPupil built from a measured boundary.
-
-        The shape (boundary relative to its center) is taken from the measurement; pupil size and
-        decentration remain governed by set_pupil_diameter and the decentration config, so a later
-        set_pupil_diameter rescales this contour without changing its shape.
-        """
-        contour = self.backproject_contour(boundary, camera, apparent=apparent)
-        self.pupil = create_pupil("contour", self.get_pupil_position(), None, None, contour=contour)
+        self.pupil = create_pupil(
+            "contour", self.get_pupil_position(), None, None, contour=np.asarray(contour, dtype=float).reshape(-1, 2)
+        )
         self._update_pupil_position()
 
-    def register_pupil_shape(
-        self,
-        diameter: float,
-        boundary: "list[Point2D] | np.ndarray",
-        camera: "Camera | None" = None,
-        apparent: bool = False,
-    ) -> None:
-        """Register a per-size physical pupil shape adopted automatically by set_pupil_diameter(diameter).
+    def register_pupil_shape(self, diameter: float, contour: np.ndarray) -> None:
+        """Register a pupil shape that ``set_pupil_diameter(diameter)`` gives to the pupil.
 
-        The boundary is back-projected to physical eye-local coordinates (when apparent, at the eye's
-        current orientation) and stored under ``diameter`` -- the size set_pupil_diameter is later called
-        with. When the pupil is set to that size, its shape is taken from this boundary; the shape is
-        eye-fixed and rotates with the eye toward any target.
+        The shape is fixed to the eye and turns with it toward any target.
+
+        Args:
+            diameter: The diameter in mm that ``set_pupil_diameter`` is later called with.
+            contour: (N, 2) points of the outline in the pupil plane, as eye-local x and y in mm.
+
         """
-        self._size_shapes[float(diameter)] = self.backproject_contour(boundary, camera, apparent=apparent)
+        self._size_shapes[float(diameter)] = np.asarray(contour, dtype=float).reshape(-1, 2)
 
     def point_within_eyelid(self, p: Position3D) -> bool:
         """Check if a point lies on eyelid skin (not the opening).

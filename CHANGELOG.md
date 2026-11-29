@@ -228,6 +228,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   new `eye.resize_pupil(d)` changes the physical diameter and keeps the shape of the pupil, where
   `eye.set_pupil_diameter(d)` first takes a shape that is registered for `d`.
 
+- **Changed: the pupil contour methods of the eye take a contour in the pupil plane, and `backproject_contour` is a function.**
+  Before, `eye.backproject_contour`, `eye.set_pupil_from_contour` and `eye.register_pupil_shape` took a camera and a
+  flag `apparent`, and took an outline from the camera image back through the cornea when the flag was set. Now
+  `backproject_contour(eye, camera, points)` from `pyetsimul.optics.pupil_imaging` does that, and
+  `eye.set_pupil_from_contour(contour)` and `eye.register_pupil_shape(diameter, contour)` take a contour in the pupil
+  plane. For an outline from the camera image, pass `backproject_contour(eye, camera, points)` as the contour.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
