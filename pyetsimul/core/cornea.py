@@ -10,8 +10,7 @@ import numpy as np
 
 from pyetsimul.log import info, table, warning
 
-from ..geometry import intersections
-from ..optics import reflections, refraction_batch, refractions
+from ..optics import reflections, refraction_batch
 from ..optics.surfaces import ConicSurface, SphereSurface, Surface
 from ..types import Direction3D, IntersectionResult, Point3D, Position3D, Ray, TransformationMatrix
 from .default_configs import CorneaDefaults
@@ -95,6 +94,27 @@ def _limbus_ring_radius(
     if one_plus_k > 0 and not np.all(depth + slope * rho < radius / one_plus_k):
         raise does_not_cut
     return rho
+
+
+# ---------------------------------------------------------------------------
+# One ray or one point on a surface
+# ---------------------------------------------------------------------------
+
+
+def _first_crossing(surface: Surface, ray: Ray) -> IntersectionResult:
+    """Where a ray first meets a surface, at or in front of its origin."""
+    origin = np.array([[ray.origin.x, ray.origin.y, ray.origin.z]], dtype=float)
+    direction = np.array([[ray.direction.x, ray.direction.y, ray.direction.z]], dtype=float)
+    points, meets = surface.intersect(origin, direction)
+    if not meets[0]:
+        return IntersectionResult.no_intersection()
+    return IntersectionResult.intersection_at(Point3D(*points[0]), float(np.linalg.norm(points[0] - origin[0])))
+
+
+def _normal_at(surface: Surface, point: Point3D) -> Direction3D:
+    """Unit normal of a surface at a point on it, pointing away from the centre of the surface."""
+    normal = surface.normal(np.array([[point.x, point.y, point.z]], dtype=float))[0]
+    return Direction3D(*normal)
 
 
 @dataclass
@@ -186,21 +206,35 @@ class Cornea(ABC):
     def cornea_type(self) -> str:
         """Return the type name of this cornea model."""
 
-    @abstractmethod
-    def intersect(self, ray: Ray) -> IntersectionResult | None:
-        """Calculates the intersection point of a light ray with the cornea."""
+    def intersect(self, ray: Ray) -> IntersectionResult:
+        """Find where a ray first meets the anterior surface, at or in front of its origin.
 
-    @abstractmethod
+        The ray and the result are in the cornea's own frame. For a ray that does not meet the surface, the
+        ``intersects`` field of the result is False.
+        """
+        return _first_crossing(self._anterior_surface(), ray)
+
     def normal_at(self, point: Point3D) -> Direction3D:
-        """Calculates the normal vector at a given point on the cornea's surface."""
+        """Unit normal of the anterior surface at a point on it, pointing to the front of the eye.
 
-    @abstractmethod
-    def intersect_posterior(self, ray: Ray) -> IntersectionResult | None:
-        """Calculates the intersection of a ray with the posterior corneal surface."""
+        The point and the normal are in the cornea's own frame.
+        """
+        return _normal_at(self._anterior_surface(), point)
 
-    @abstractmethod
+    def intersect_posterior(self, ray: Ray) -> IntersectionResult:
+        """Find where a ray first meets the posterior surface, at or in front of its origin.
+
+        The ray and the result are in the cornea's own frame. For a ray that does not meet the surface, the
+        ``intersects`` field of the result is False.
+        """
+        return _first_crossing(self._posterior_surface(), ray)
+
     def normal_at_posterior(self, point: Point3D) -> Direction3D:
-        """Calculates the normal vector at a given point on the posterior corneal surface."""
+        """Unit normal of the posterior surface at a point on it, pointing to the front of the eye.
+
+        The point and the normal are in the cornea's own frame.
+        """
+        return _normal_at(self._posterior_surface(), point)
 
     @abstractmethod
     def _anterior_conic_k(self) -> float:
@@ -501,27 +535,16 @@ class Cornea(ABC):
     def _refract_ray_inward_own_frame(
         self, ray: Ray, n_outside: float, n_cornea: float, n_aqueous: float
     ) -> Ray | None:
-        """Trace a ray inward through the anterior and posterior surfaces, in the cornea's own frame."""
-        anterior_hit = self.intersect(ray)
-        if anterior_hit is None or not anterior_hit.intersects:
-            return None
-        into_cornea = refractions.refract_direction(
-            ray.direction, self.normal_at(anterior_hit.point), n_outside, n_cornea
+        """Trace a ray inward through every refracting surface of the cornea, in the cornea's own frame."""
+        origin = np.array([ray.origin.x, ray.origin.y, ray.origin.z], dtype=float)
+        direction = np.array([ray.direction.x, ray.direction.y, ray.direction.z], dtype=float)
+        stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
+        points, directions, valid = refraction_batch.refract_rays_inward(
+            origin[None, :], direction[None, :], stack, n_start
         )
-        if into_cornea is None:
+        if not valid[0]:
             return None
-        if not self.use_posterior_surface:
-            return Ray(origin=anterior_hit.point, direction=into_cornea)
-
-        posterior_hit = self.intersect_posterior(Ray(origin=anterior_hit.point, direction=into_cornea))
-        if posterior_hit is None or not posterior_hit.intersects:
-            return None
-        into_aqueous = refractions.refract_direction(
-            into_cornea, self.normal_at_posterior(posterior_hit.point), n_cornea, n_aqueous
-        )
-        if into_aqueous is None:
-            return None
-        return Ray(origin=posterior_hit.point, direction=into_aqueous)
+        return Ray(origin=Point3D(*points[0]), direction=Direction3D(*directions[0]))
 
     def __str__(self) -> str:
         """Basic string representation of the cornea."""
@@ -771,30 +794,6 @@ class SphericalCornea(Cornea):
             "cornea_center_to_rotation_center": self._cornea_center_to_rotation_center_default,
         }
 
-    def intersect(self, ray: Ray) -> IntersectionResult | None:
-        """Calculates intersection for a spherical cornea.
-
-        Returns the intersection result closer to the ray origin.
-        """
-        intersection_result, _ = intersections.intersect_ray_sphere(ray, self.center, self.anterior_radius)
-        return intersection_result
-
-    def normal_at(self, point: Point3D) -> Direction3D:
-        """Calculates the normal vector for a spherical surface."""
-        # Calculate normal vector from center to point
-        normal_vec = Direction3D(point.x - self.center.x, point.y - self.center.y, point.z - self.center.z)
-        return normal_vec.normalize()
-
-    def intersect_posterior(self, ray: Ray) -> IntersectionResult | None:
-        """Calculates intersection with the posterior spherical surface (closer root)."""
-        result, _ = intersections.intersect_ray_sphere(ray, self.get_posterior_center(), self.posterior_radius)
-        return result
-
-    def normal_at_posterior(self, point: Point3D) -> Direction3D:
-        """Calculates the normal vector on the posterior spherical surface."""
-        center = self.get_posterior_center()
-        return Direction3D(point.x - center.x, point.y - center.y, point.z - center.z).normalize()
-
     def _anterior_surface(self) -> SphereSurface:
         """The anterior sphere, in the cornea's own frame."""
         return SphereSurface(np.array([self.center.x, self.center.y, self.center.z]), self.anterior_radius)
@@ -1018,33 +1017,6 @@ class ConicCornea(Cornea):
             warning(f"posterior (1+k) = {posterior_1_plus_k} ≤ 0 may cause numerical issues in conic calculations")
         self.get_corneal_depth()  # a limbus that does not fit on the anterior surface raises here, not on first use
 
-    def intersect(self, ray: Ray) -> IntersectionResult | None:
-        """Calculates intersection for the anterior conic surface.
-
-        Returns the intersection result closer to the ray origin.
-        """
-        intersection_result, _ = intersections.intersect_ray_conic(
-            ray, self.center, self.anterior_radius, self.anterior_k
-        )
-        return intersection_result
-
-    def normal_at(self, point: Point3D) -> Direction3D:
-        """Calculates the normal vector for the anterior conic surface."""
-        return intersections.conic_surface_normal(point, self.center, self.anterior_radius, self.anterior_k)
-
-    def intersect_posterior(self, ray: Ray) -> IntersectionResult | None:
-        """Calculates intersection with the posterior conic surface (closer root)."""
-        result, _ = intersections.intersect_ray_conic(
-            ray, self.get_posterior_center(), self.posterior_radius, self.posterior_k
-        )
-        return result
-
-    def normal_at_posterior(self, point: Point3D) -> Direction3D:
-        """Calculates the normal vector on the posterior conic surface."""
-        return intersections.conic_surface_normal(
-            point, self.get_posterior_center(), self.posterior_radius, self.posterior_k
-        )
-
     @staticmethod
     def _anterior_lateral_coeffs() -> tuple[float, float, float]:
         """Lateral quadric coefficients (axx, ayy, axy) of the anterior surface.
@@ -1087,20 +1059,6 @@ class ConicCornea(Cornea):
         """The posterior conic, in the cornea's own frame."""
         center = self.get_posterior_center()
         return ConicSurface(np.array([center.x, center.y, center.z]), self.posterior_radius, self.posterior_k)
-
-    def _refract_ray_inward_own_frame(
-        self, ray: Ray, n_outside: float, n_cornea: float, n_aqueous: float
-    ) -> Ray | None:
-        """Trace a ray inward through every refracting surface (and the tear film when used), in the own frame."""
-        origin = np.array([ray.origin.x, ray.origin.y, ray.origin.z], dtype=float)
-        direction = np.array([ray.direction.x, ray.direction.y, ray.direction.z], dtype=float)
-        stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
-        points, directions, valid = refraction_batch.refract_rays_inward(
-            origin[None, :], direction[None, :], stack, n_start
-        )
-        if not valid[0]:
-            return None
-        return Ray(origin=Point3D(*points[0]), direction=Direction3D(*directions[0]))
 
     def _find_refraction_batch_own_frame(
         self, camera: np.ndarray, objects: np.ndarray, n_outside: float, n_cornea: float, n_aqueous: float
