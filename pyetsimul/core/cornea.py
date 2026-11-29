@@ -452,31 +452,6 @@ class Cornea(ABC):
         """Glint on the outermost surface, with the light, the camera and the result in the cornea's own frame."""
         return reflections.find_reflection(light, camera, self._outer_surface())
 
-    def find_refraction(
-        self,
-        camera_pos: Position3D,
-        object_pos: Position3D,
-        n_outside: float,
-        n_cornea: float,
-        eye_transform: TransformationMatrix,
-        n_aqueous: float,
-    ) -> Point3D | None:
-        """Corneal point where ``object_pos`` refracts toward ``camera_pos``, or None.
-
-        A single-point call into ``find_refraction_batch``, which is the one refraction implementation.
-        """
-        points, valid = self.find_refraction_batch(
-            camera_pos,
-            np.array([[object_pos.x, object_pos.y, object_pos.z]]),
-            n_outside,
-            n_cornea,
-            eye_transform,
-            n_aqueous,
-        )
-        if not valid[0]:
-            return None
-        return Point3D(points[0, 0], points[0, 1], points[0, 2])
-
     def find_refraction_batch(
         self,
         camera_pos: Position3D,

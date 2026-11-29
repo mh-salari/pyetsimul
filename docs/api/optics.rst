@@ -16,14 +16,6 @@ Reflections
    :undoc-members:
    :show-inheritance:
 
-Refractions
------------
-
-.. automodule:: pyetsimul.optics.refractions
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 Surfaces
 --------
 

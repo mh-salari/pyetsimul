@@ -3,6 +3,6 @@
 Exports modules for light reflection and refraction physics, supporting ray tracing and pupil/corneal imaging.
 """
 
-from . import glint_size, reflections, refractions, surfaces
+from . import glint_size, reflections, surfaces
 
-__all__ = ["glint_size", "reflections", "refractions", "surfaces"]
+__all__ = ["glint_size", "reflections", "surfaces"]

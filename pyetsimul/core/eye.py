@@ -15,7 +15,6 @@ from pyetsimul.log import info, table
 from ..geometry.listings_law import calculate_eye_rotation
 from ..optics.pupil_imaging import calculate_pupil_center_from_boundary, calculate_pupil_diameter_from_boundary
 from ..optics.reflections import find_corneal_reflection
-from ..optics.refractions import find_refraction_point
 from ..types import Direction3D, Point2D, Position3D, PupilData, Ray, RotationMatrix, TransformationMatrix, Vector3D
 from .cornea import ConicCornea, Cornea, SphericalCornea
 from .default_configs import EyeAnatomyDefaults
@@ -36,10 +35,11 @@ if TYPE_CHECKING:
     from .camera import Camera
     from .light import Light
 
-# Model fields that define a part of the eye. set_model builds the part again when one of them changes.
-# The optical axis in eye-local coordinates: it runs along the negative z-axis.
+# The optical axis in eye-local coordinates, which runs along the negative z-axis.
 _OPTICAL_AXIS_LOCAL = np.array([0.0, 0.0, -1.0])
+_N_AIR = 1.0  # refractive index of the air in front of the eye
 EYE_SIDES = ("right", "left")
+# Model fields that define a part of the eye. set_model builds the part again when one of them changes.
 _CORNEA_MODEL_FIELDS = frozenset({
     "cornea",
     "axial_length",
@@ -1089,16 +1089,21 @@ class Eye:
             Position3D on corneal surface where refraction occurs, or None if no valid solution
 
         """
-        # Call pure refraction function
-        refraction_point = find_refraction_point(
-            self.cornea, self.trans, camera_position, object_position, self.model.n_aqueous_humor
+        refracted, seen = self._refracted_positions(
+            camera_position, np.array([[object_position.x, object_position.y, object_position.z]], dtype=float)
         )
+        return Position3D(*refracted[0]) if seen[0] else None
 
-        # Check if point is on visible cornea (within boundaries and not occluded by eyelid)
-        if refraction_point is not None and not self.point_on_visible_cornea(refraction_point):
-            refraction_point = None
+    def _refracted_positions(self, camera_position: Position3D, objects: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Find where ``(N, 3)`` points inside the eye appear on the cornea to a camera.
 
-        return refraction_point
+        Returns the points on the cornea in world coordinates, and an array that is True for the points that the
+        camera sees through the visible cornea.
+        """
+        refracted, valid = self.cornea.find_refraction_batch(
+            camera_position, objects, _N_AIR, self.cornea.refractive_index, self.trans, self.model.n_aqueous_humor
+        )
+        return refracted, valid & self.point_on_visible_cornea_batch(refracted)
 
     def _backproject_image_point(self, image_point: Point2D, camera: "Camera") -> tuple[float, float] | None:
         """Eye-local (x, y) on the pupil plane that a camera image point maps to, through the cornea.
@@ -1127,7 +1132,9 @@ class Eye:
         ).normalize()
         ray = Ray(origin=camera_local.to_point3d(), direction=direction)
 
-        refracted = self.cornea.refract_ray_inward(ray, 1.0, self.cornea.refractive_index, self.model.n_aqueous_humor)
+        refracted = self.cornea.refract_ray_inward(
+            ray, _N_AIR, self.cornea.refractive_index, self.model.n_aqueous_humor
+        )
         if refracted is None:
             return None
 
@@ -1346,13 +1353,9 @@ class Eye:
         pupil_world = pupil_data.boundary_points
 
         if use_refraction:
-            # Refract the whole pupil boundary at once (vectorised), then keep the points that land on the
-            # visible cornea -- equivalent to per-point find_refracted_position, without the Python loop.
+            # Refract the whole pupil boundary at once, and keep the points that land on the visible cornea.
             objects = pupil_world[:3, :].T  # (N, 3) world pupil-boundary points
-            refracted_world, valid = self.cornea.find_refraction_batch(
-                camera.position, objects, 1.0, self.cornea.refractive_index, self.trans, self.model.n_aqueous_humor
-            )
-            keep = valid & self.point_on_visible_cornea_batch(refracted_world)
+            refracted_world, keep = self._refracted_positions(camera.position, objects)
             refracted_points: list[Position3D] = [
                 Position3D(refracted_world[i, 0], refracted_world[i, 1], refracted_world[i, 2])
                 for i in np.nonzero(keep)[0]

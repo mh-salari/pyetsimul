@@ -186,6 +186,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   start of a ray, where the old function for a sphere also returned a crossing behind it. The two surfaces of a cornea
   are `cornea.anterior_surface()` and `cornea.posterior_surface()`.
 
+- **Removed: `find_refraction_point` and `Cornea.find_refraction`.**
+  Before, the refraction of one point went from `Eye.find_refracted_position` through `find_refraction_point` and
+  `Cornea.find_refraction` to `Cornea.find_refraction_batch`. Now `Eye.find_refracted_position` calls
+  `Cornea.find_refraction_batch` itself. The two functions in between are removed, and the module
+  `pyetsimul.optics.refractions` with them. For one point or many, use `Eye.find_refracted_position` or
+  `Cornea.find_refraction_batch`.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
