@@ -133,6 +133,11 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   that pointed downward. The `optical_then_kappa` method already turned the eye the right way. Now a positive
   `fovea_beta_deg` means the visual axis is above the optical axis everywhere.
 
+- **Changed: the default pupil sits 0.148 mm nasal and 0.083 mm superior of the corneal centre.**
+  Before, the default was 0.27 mm nasal and 0.20 mm superior, which Wyatt (1995) measured in 23 subjects in the dark.
+  Because the default pupil is 6 mm wide in the simulator, we changed the default position to the one that Yang,
+  Thompson & Burns (2002) measured in 130 eyes at a pupil diameter of 6.37 mm.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

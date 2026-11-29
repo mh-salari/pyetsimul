@@ -67,12 +67,15 @@ class CornealTiltDefaults:
 
 @dataclass
 class PupilDefaults:
-    """Pupil parameters based on Wyatt 1995."""
+    """Pupil parameters: the shape from Wyatt (1995), the position from Yang, Thompson & Burns (2002)."""
 
     BOUNDARY_POINTS_ELLIPTICAL: int = 100
     BOUNDARY_POINTS_REALISTIC: int = 360
     NONCIRCULARITY: float = 0.0166
-    OFFSET_FROM_LIMBUS: tuple[float, float] = (0.27, 0.20)  # (nasal, superior) mm; Wyatt 1995
+    # Pupil centre from the centre of the limbus, (nasal, superior) in mm: the mean of 130 eyes in mesopic light,
+    # at a pupil diameter of 6.37 mm (SD 0.123 mm and 0.146 mm; Yang, Thompson & Burns, 2002). It was measured in
+    # images of the eye, so it is the position of the pupil as seen through the cornea.
+    OFFSET_FROM_LIMBUS: tuple[float, float] = (0.148, 0.083)
     N_HARMONICS: int = 6
     REFERENCE_AGE: float = 35.8  # years
 

@@ -1,13 +1,14 @@
 """Static off-axis pupil position.
 
 The centre of a real pupil does not sit on the eye's optical axis. Relative to the limbus centre it is
-displaced nasally and superiorly, on average by 0.27 mm and 0.20 mm respectively with about 0.1 mm of
-between-subject variation (Wyatt 1995). The displacement is a fixed property of the eye and does not
-change with pupil size, which separates it from pupil decentration, the size-dependent centre shift
+displaced nasally and superiorly, on average by 0.148 mm and 0.083 mm at a pupil diameter of 6.37 mm, with
+0.12 to 0.15 mm of between-subject variation (Yang, Thompson & Burns 2002). The displacement set here is fixed
+and does not change with pupil size, which separates it from pupil decentration, the size-dependent centre shift
 modelled in pupil_decentration.py.
 
 References:
-    Wyatt HJ. The form of the human pupil. Vision Research 1995, 35(14), 2021-2036.
+    Yang Y, Thompson K & Burns SA. Pupil location under mesopic, photopic, and pharmacologically dilated
+        conditions. Investigative Ophthalmology & Visual Science 2002, 43(7), 2508-2512.
     Atchison DA & Smith G. Optics of the Human Eye, 2nd ed., 2023, section 3.3 (Pupil Centration).
 
 """
@@ -28,7 +29,7 @@ class OffAxisPupilConfig:
 
     By default the lateral nasal magnitude is signed by eye side: nasal points toward the nose, so it is +x for
     the left eye and -x for the right eye, with superior +y for both, matching the average nasal/superior pupil
-    centration (Wyatt 1995). Set ``raw`` to override that convention and apply the nasal magnitude as +x for
+    centration (Yang, Thompson & Burns 2002). Set ``raw`` to override that convention and apply the nasal magnitude as +x for
     both eyes, so the lateral magnitudes act as a raw eye-local (x, y) offset; use this for a displacement
     measured or fitted per eye rather than assumed anatomically symmetric. The axial magnitude shifts the pupil
     along the optical axis (its depth behind the cornea) and is the same for both eyes.
@@ -37,7 +38,7 @@ class OffAxisPupilConfig:
         enabled: Whether the displacement is applied. On by default, since a real pupil centre does not sit
             on the optical axis; set it False to place the pupil on the axis.
         nasal_mm: Nasal displacement by default, or the eye-local +x offset when raw, in mm. Filled from the
-            population mean (Wyatt 1995) by resolve_defaults() when enabled and left None.
+            population mean (Yang, Thompson & Burns 2002) by resolve_defaults() when enabled and left None.
         superior_mm: Superior (eye-local +y) displacement in mm; filled the same way.
         raw: Whether to override the per-eye nasal sign convention. False (default) signs the nasal magnitude
             +x for the left eye and -x for the right; True applies it as +x for both eyes.
