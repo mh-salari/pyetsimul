@@ -1,0 +1,187 @@
+"""Unit tests for the pupil size as a camera sees it, the decentration solved from it, and pupil contours."""
+
+import numpy as np
+import numpy.testing as npt
+import pytest
+
+from pyetsimul.core import Camera, Eye
+from pyetsimul.core.eye_model import get_eye_model
+from pyetsimul.core.pupil import ContourPupil, EllipticalPupil
+from pyetsimul.optics.pupil_imaging import (
+    calculate_pupil_center_from_boundary,
+    calculate_pupil_diameter_from_boundary,
+    get_pupil_image,
+)
+from pyetsimul.types import Point2D, Position3D
+
+DISTANCE = 600.0
+STRAIGHT_AHEAD = Position3D(0, 0, 0)
+MODELS = ["PyEtSimul", "et_simul"]
+
+
+def eye_and_camera(model: str = "PyEtSimul", target: Position3D = STRAIGHT_AHEAD) -> tuple[Eye, Camera]:
+    """An eye 600 mm from the origin that looks at a target, and a camera at the origin that points at the eye."""
+    eye = Eye(model=get_eye_model(model))
+    eye.position = Position3D(0, DISTANCE, 0)
+    eye.set_rest_orientation_at_target(STRAIGHT_AHEAD, up=Position3D(0, 0, 1))
+    eye.look_at(target)
+    camera = Camera()
+    camera.point_at(eye.position)
+    return eye, camera
+
+
+def span(points: list[Point2D]) -> float:
+    """Mean of the width and the height of an outline in the image, in pixels."""
+    xs = [p.x for p in points]
+    ys = [p.y for p in points]
+    return ((max(xs) - min(xs)) + (max(ys) - min(ys))) / 2.0
+
+
+def centre_and_diameter(eye: Eye, camera: Camera) -> tuple[np.ndarray, float]:
+    """Centre and diameter of the pupil in the camera image, in pixels."""
+    boundary = get_pupil_image(eye, camera).boundary_points
+    centre = calculate_pupil_center_from_boundary(boundary, camera.camera_matrix.resolution, "ellipse")
+    return np.array([centre.x, centre.y]), calculate_pupil_diameter_from_boundary(boundary)
+
+
+def wavy_contour() -> np.ndarray:
+    """A closed outline that is neither a circle nor an ellipse, away from the origin, as (N, 2) points in mm."""
+    t = np.linspace(0, 2 * np.pi, 60, endpoint=False)
+    return np.column_stack([2.0 * np.cos(t) + 0.3 * np.cos(3 * t), 1.5 * np.sin(t)]) + np.array([5.0, -3.0])
+
+
+def outline_around_its_centre(eye: Eye) -> np.ndarray:
+    """The pupil outline of an eye as (N, 2) points in the pupil plane, measured from the pupil centre."""
+    boundary = eye.pupil.get_boundary_points()
+    return boundary[:2].T - np.array([eye.pupil.pos_pupil.x, eye.pupil.pos_pupil.y])
+
+
+# ---------------------------------------------------------------------------
+# Corneal magnification and the apparent pupil size
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_cornea_magnifies_the_pupil(model: str) -> None:
+    """Through the cornea the pupil looks between 5% and 20% larger than it is."""
+    eye, camera = eye_and_camera(model)
+    assert 1.05 < eye.corneal_magnification(camera) < 1.20
+
+
+@pytest.mark.parametrize("model", MODELS)
+@pytest.mark.parametrize("apparent_diameter", [3.0, 6.0])
+def test_apparent_size_is_the_physical_size_times_the_magnification(model: str, apparent_diameter: float) -> None:
+    """A pupil set to an apparent size is smaller than that size by the corneal magnification at its own size."""
+    eye, camera = eye_and_camera(model)
+    eye.set_pupil_diameter(apparent_diameter, apparent=True, camera=camera)
+    physical = eye.get_pupil_diameter()
+    assert physical < apparent_diameter
+    assert physical * eye.corneal_magnification(camera) == pytest.approx(apparent_diameter, abs=1e-9)
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_pupil_with_an_apparent_size_looks_that_large(model: str) -> None:
+    """Through the cornea, a pupil with an apparent size of 4 mm looks as large as a 4 mm pupil without the cornea."""
+    eye, camera = eye_and_camera(model)
+    eye.set_pupil_diameter(4.0, apparent=True, camera=camera)
+    through_cornea = span(get_pupil_image(eye, camera).boundary_points)
+
+    other, _ = eye_and_camera(model)
+    other.set_pupil_diameter(4.0)
+    without_cornea = span(get_pupil_image(other, camera, use_refraction=False).boundary_points)
+    assert through_cornea == pytest.approx(without_cornea, rel=1e-6)
+
+
+def test_apparent_size_needs_a_camera() -> None:
+    """An apparent pupil size without a camera raises an error."""
+    eye, _ = eye_and_camera()
+    with pytest.raises(ValueError, match="requires a camera"):
+        eye.set_pupil_diameter(4.0, apparent=True)
+
+
+# ---------------------------------------------------------------------------
+# Decentration solved from the camera image
+# ---------------------------------------------------------------------------
+
+
+def test_decentration_solver_recovers_the_coefficients() -> None:
+    """The solver finds the decentration coefficients that produced a shift of the pupil centre in the image."""
+    constricted, dilated = 3.0, 6.0
+    coefficients = (0.04, -0.02)
+
+    eye, camera = eye_and_camera()
+    decentration = eye.decentration_config
+    decentration.enabled = True
+    decentration.baseline_diameter = constricted / eye.corneal_magnification(camera)
+    decentration.x_coeff, decentration.y_coeff = coefficients
+    eye.set_pupil_diameter(constricted, apparent=True, camera=camera)
+    centre_constricted, diameter_constricted = centre_and_diameter(eye, camera)
+    eye.set_pupil_diameter(dilated, apparent=True, camera=camera)
+    centre_dilated, diameter_dilated = centre_and_diameter(eye, camera)
+    shift = (centre_dilated - centre_constricted) / (diameter_dilated - diameter_constricted)
+
+    other, other_camera = eye_and_camera()
+    other.decentration_config.baseline_diameter = constricted / other.corneal_magnification(other_camera)
+    solved = other.solve_decentration_from_apparent(
+        shift[0], shift[1], constricted, dilated, other_camera, target=STRAIGHT_AHEAD
+    )
+    npt.assert_allclose(solved, coefficients, atol=1e-9)
+    assert other.decentration_config.enabled
+    assert (other.decentration_config.x_coeff, other.decentration_config.y_coeff) == pytest.approx(solved)
+
+
+# ---------------------------------------------------------------------------
+# Pupil contours
+# ---------------------------------------------------------------------------
+
+
+def test_back_projection_recovers_the_pupil_outline() -> None:
+    """The outline in the camera image, taken back through the cornea, is the outline of the pupil in the eye."""
+    eye, camera = eye_and_camera(target=Position3D(80, 0, -40))
+    in_image = get_pupil_image(eye, camera).boundary_points
+    in_eye = eye.pupil.get_boundary_points()[:2].T
+    assert len(in_image) == len(in_eye)
+    npt.assert_allclose(eye.backproject_contour(in_image, camera), in_eye, atol=1e-9)
+
+
+def test_contour_in_eye_coordinates_is_returned_as_it_is() -> None:
+    """A contour that is not in the camera image is not taken through the cornea."""
+    eye, _ = eye_and_camera()
+    contour = wavy_contour()
+    npt.assert_array_equal(eye.backproject_contour(contour, apparent=False), contour)
+
+
+def test_pupil_from_a_contour_has_its_shape_at_every_size() -> None:
+    """The pupil takes the shape and the mean diameter of a contour, and a new diameter only scales it."""
+    eye, _ = eye_and_camera()
+    contour = wavy_contour()
+    around_centre = contour - contour.mean(axis=0)
+    mean_radius = np.hypot(around_centre[:, 0], around_centre[:, 1]).mean()
+
+    eye.set_pupil_from_contour(contour, apparent=False)
+    assert isinstance(eye.pupil, ContourPupil)
+    assert eye.get_pupil_diameter() == pytest.approx(2.0 * mean_radius)
+    npt.assert_allclose(outline_around_its_centre(eye), around_centre, atol=1e-12)
+
+    eye.set_pupil_diameter(5.0)
+    assert eye.get_pupil_diameter() == pytest.approx(5.0)
+    npt.assert_allclose(outline_around_its_centre(eye), around_centre * 2.5 / mean_radius, atol=1e-12)
+
+
+def test_registered_shape_is_taken_when_its_size_is_set() -> None:
+    """A shape registered for a diameter becomes the pupil when that diameter is set, and stays for other sizes."""
+    eye, _ = eye_and_camera()
+    contour = wavy_contour()
+    around_centre = contour - contour.mean(axis=0)
+    mean_radius = np.hypot(around_centre[:, 0], around_centre[:, 1]).mean()
+
+    eye.register_pupil_shape(4.0, contour, apparent=False)
+    assert isinstance(eye.pupil, EllipticalPupil)
+
+    eye.set_pupil_diameter(4.0)
+    assert isinstance(eye.pupil, ContourPupil)
+    npt.assert_allclose(outline_around_its_centre(eye), around_centre * 2.0 / mean_radius, atol=1e-12)
+
+    eye.set_pupil_diameter(5.0)
+    assert isinstance(eye.pupil, ContourPupil)
+    assert eye.get_pupil_diameter() == pytest.approx(5.0)
