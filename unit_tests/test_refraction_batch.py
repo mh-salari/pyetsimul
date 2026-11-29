@@ -5,6 +5,8 @@ dual-surface solver must invert a known forward ray-trace (a launch traced throu
 with the camera placed on the resulting exit ray, is recovered by the solver).
 """
 
+from itertools import starmap
+
 import numpy as np
 import numpy.testing as npt
 
@@ -96,7 +98,8 @@ def _dual_forward_inverse(conic: bool) -> None:
         theta = 2 * np.pi * rng.random()
         obj = np.array([[radius * np.cos(theta), radius * np.sin(theta), pupil_z]])
         front = np.array([[3.0 * (rng.random() - 0.5), 3.0 * (rng.random() - 0.5), -200.0]])  # small-angle
-        exit_pt, exit_dir, valid = rb._trace_stack(front - obj, obj, stack, N_AQ)
+        outward = list(starmap(rb.Refraction, stack))
+        exit_pt, exit_dir, valid = rb.trace_path(obj, front - obj, outward, N_AQ)
         if not valid[0]:
             continue
         camera = exit_pt[0] + 400.0 * exit_dir[0]  # camera on the traced exit ray

@@ -8,11 +8,15 @@ Newton step for the out-of-plane (aspheric) and two-surface corrections -- so th
 refracts in one pass.
 
 Single-surface variants refract once (air <-> cornea). ``find_refraction_stack_batch`` refracts through a stack
-of surfaces, such as the posterior and anterior surfaces of a cornea and a tear film.
+of surfaces, such as the posterior and anterior surfaces of a cornea and a tear film. ``trace_path`` follows rays
+through a path of surfaces, where each step refracts or reflects them.
 
 The inputs are numpy arrays. ``camera`` is ``(3,)`` and ``objects`` is ``(N, 3)``. A surface is a ``Surface`` object.
 Each public function returns ``(points (N, 3), valid (N,))``; rows with no real refraction path hold NaN.
 """
+
+from dataclasses import dataclass
+from itertools import starmap
 
 import numpy as np
 
@@ -60,31 +64,79 @@ def _refract_direction(
 
 
 # ---------------------------------------------------------------------------
-# Two-surface (dual) refraction: vectorised launch-direction shooting
+# Rays through a path of surfaces
 # ---------------------------------------------------------------------------
 
 
-def _trace_stack(
-    launch: np.ndarray, objects: np.ndarray, stack: _SurfaceStack, n_start: float
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Trace ``(N, 3)`` launch directions from ``objects`` out through a stack of refracting surfaces.
+@dataclass(frozen=True)
+class Refraction:
+    """A step of a path at which a ray crosses a surface into another medium.
 
-    ``stack`` is a list of ``(surface, n_after)`` pairs ordered from the object side outward, and
-    ``n_start`` is the refractive index of the medium the objects sit in. Each surface refracts the ray
-    from the current medium into ``n_after``. A two-surface cornea is ``[(posterior, n_cornea), (anterior,
-    n_air)]``; adding a tear film is just one more entry. Returns (final exit points, exit directions,
-    valid).
+    Attributes:
+        surface: The surface that the ray crosses.
+        n_after: Refractive index of the medium behind the surface, on the side the ray leaves it.
+
     """
-    direction = unit_rows(launch)
-    point = objects
+
+    surface: Surface
+    n_after: float
+
+
+@dataclass(frozen=True)
+class Reflection:
+    """A step of a path at which a surface reflects a ray. The ray stays in the medium it came through.
+
+    Attributes:
+        surface: The surface that reflects the ray.
+
+    """
+
+    surface: Surface
+
+
+def _reflect_direction(incident: np.ndarray, normal: np.ndarray) -> np.ndarray:
+    """The law of reflection for ``(N, 3)`` rays. Returns the unit directions of the reflected rays.
+
+    The reflected direction is ``i - 2 (n . i) n``. It is the same for a normal that points to either side of
+    the surface.
+    """
+    return unit_rows(incident - 2.0 * np.einsum("ij,ij->i", normal, incident)[:, None] * normal)
+
+
+def trace_path(
+    origins: np.ndarray, directions: np.ndarray, path: list[Refraction | Reflection], n_start: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Follow ``(N, 3)`` rays through the steps of a path.
+
+    At each step a ray meets the surface of that step, at or in front of the point where it is, and is refracted
+    or reflected there. ``n_start`` is the refractive index of the medium that the rays start in. Returns the
+    points on the last surface, the directions of the rays after it, and an array that is True for the rays that
+    passed every step.
+
+    Two steps in a row must be on different surfaces, because a ray that starts on a surface meets that surface
+    where it starts.
+    """
+    direction = unit_rows(directions)
+    point = origins
     n_from = n_start
-    valid = np.ones(objects.shape[0], dtype=bool)
-    for surface, n_to in stack:
-        hit, ok_hit = surface.intersect(point, direction)
-        normal = surface.normal(hit)
-        direction, ok_refraction = _refract_direction(direction, normal, n_from, n_to)
-        point, n_from, valid = hit, n_to, valid & ok_hit & ok_refraction
+    valid = np.ones(origins.shape[0], dtype=bool)
+    for step in path:
+        hit, meets = step.surface.intersect(point, direction)
+        normal = step.surface.normal(hit)
+        if isinstance(step, Reflection):
+            direction = _reflect_direction(direction, normal)
+            valid &= meets
+        else:
+            direction, refracts = _refract_direction(direction, normal, n_from, step.n_after)
+            valid = valid & meets & refracts
+            n_from = step.n_after
+        point = hit
     return point, direction, valid
+
+
+# ---------------------------------------------------------------------------
+# Refraction through a stack of surfaces: the launch direction that reaches the camera
+# ---------------------------------------------------------------------------
 
 
 def _solve_launch(
@@ -103,6 +155,7 @@ def _solve_launch(
     the camera to zero. Returns (exit points on the last surface, valid); unconverged rows hold NaN.
     """
     n = objects.shape[0]
+    path = list(starmap(Refraction, stack))
     base = unit_rows(camera[None, :] - objects)
     up = np.broadcast_to(np.array([0.0, 0.0, 1.0]), base.shape)
     perp_a = _cross(base, up)
@@ -114,7 +167,7 @@ def _solve_launch(
 
     def trace(offset: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         launch = base + offset[:, 0:1] * perp_a + offset[:, 1:2] * perp_b
-        return _trace_stack(launch, objects, stack, n_start)
+        return trace_path(objects, launch, path, n_start)
 
     def residual(offset: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         # Two components of the exit ray's closest-approach miss to the camera, in a frame fixed to the ray.
@@ -182,8 +235,8 @@ def refract_rays_inward(
     surfaces = [surface for surface, _n_in_front in stack]
     # The medium behind each surface is the one in front of the next surface inward, and n_start for the innermost.
     n_behind = [n_start, *(n_in_front for _surface, n_in_front in stack[:-1])]
-    inward = list(zip(reversed(surfaces), reversed(n_behind), strict=True))
-    return _trace_stack(directions, origins, inward, stack[-1][1])
+    inward = list(starmap(Refraction, zip(reversed(surfaces), reversed(n_behind), strict=True)))
+    return trace_path(origins, directions, inward, stack[-1][1])
 
 
 # ---------------------------------------------------------------------------
