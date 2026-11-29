@@ -49,6 +49,23 @@ class CorneaDefaults:
 
 
 @dataclass
+class CornealTiltDefaults:
+    """Tilt of the axis of the anterior cornea from the keratometric axis, for each eye.
+
+    Navarro, González & Hernández (2006) measured 107 eyes (54 right, 53 left) with an Orbscan II topographer.
+    Positive temporal turns the cornea's outward axis toward the temple, positive up turns it upward.
+    """
+
+    REFERENCE: str = "keratometric_axis"
+    # The paper labels the angles nasal, down and up, which names the inward end of the axis. Its apex positions,
+    # 0.32 mm temporal of the keratometric axis in both eyes, show that the outward axis turns temporally.
+    RIGHT_EYE_TEMPORAL_DEG: float = 2.34  # SD 2.29
+    RIGHT_EYE_UP_DEG: float = 0.85  # SD 2.74
+    LEFT_EYE_TEMPORAL_DEG: float = 2.37  # SD 2.13
+    LEFT_EYE_UP_DEG: float = -0.15  # SD 1.69
+
+
+@dataclass
 class PupilDefaults:
     """Pupil parameters based on Wyatt 1995."""
 
@@ -128,6 +145,7 @@ ANATOMICAL_DEFAULTS = (
     PupilDefaults,
     PupilDecentrationDefaults,
     EyelidDefaults,
+    CornealTiltDefaults,
 )
 HARDWARE_DEFAULTS = (CameraDefaults,)
 

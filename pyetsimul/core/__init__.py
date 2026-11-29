@@ -7,6 +7,7 @@ Exports main classes for eye, camera, light, cornea, and eye tracker models.
 from . import eye_models  # noqa: F401
 from .camera import Camera
 from .cornea import ConicCornea, Cornea, SphericalCornea, ToricCornea, create_cornea
+from .corneal_tilt import CornealTilt
 from .eye import Eye
 from .eye_model import EyeModel, get_eye_model, list_eye_models, register_eye_model
 from .eye_tracker import EyeTracker
@@ -17,6 +18,7 @@ __all__ = [
     "Camera",
     "ConicCornea",
     "Cornea",
+    "CornealTilt",
     "Eye",
     "EyeModel",
     "EyeTracker",
