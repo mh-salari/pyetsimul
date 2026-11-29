@@ -12,7 +12,7 @@ from pyetsimul.log import info, table, warning
 
 from ..optics import reflections, refraction_batch
 from ..optics.surfaces import ConicSurface, SphereSurface, Surface
-from ..types import Direction3D, IntersectionResult, Point3D, Position3D, Ray, TransformationMatrix
+from ..types import Direction3D, Point3D, Position3D, Ray, TransformationMatrix
 from .default_configs import CorneaDefaults
 
 # ---------------------------------------------------------------------------
@@ -94,27 +94,6 @@ def _limbus_ring_radius(
     if one_plus_k > 0 and not np.all(depth + slope * rho < radius / one_plus_k):
         raise does_not_cut
     return rho
-
-
-# ---------------------------------------------------------------------------
-# One ray or one point on a surface
-# ---------------------------------------------------------------------------
-
-
-def _first_crossing(surface: Surface, ray: Ray) -> IntersectionResult:
-    """Where a ray first meets a surface, at or in front of its origin."""
-    origin = np.array([[ray.origin.x, ray.origin.y, ray.origin.z]], dtype=float)
-    direction = np.array([[ray.direction.x, ray.direction.y, ray.direction.z]], dtype=float)
-    points, meets = surface.intersect(origin, direction)
-    if not meets[0]:
-        return IntersectionResult.no_intersection()
-    return IntersectionResult.intersection_at(Point3D(*points[0]), float(np.linalg.norm(points[0] - origin[0])))
-
-
-def _normal_at(surface: Surface, point: Point3D) -> Direction3D:
-    """Unit normal of a surface at a point on it, pointing away from the centre of the surface."""
-    normal = surface.normal(np.array([[point.x, point.y, point.z]], dtype=float))[0]
-    return Direction3D(*normal)
 
 
 @dataclass
@@ -205,36 +184,6 @@ class Cornea(ABC):
     @abstractmethod
     def cornea_type(self) -> str:
         """Return the type name of this cornea model."""
-
-    def intersect(self, ray: Ray) -> IntersectionResult:
-        """Find where a ray first meets the anterior surface, at or in front of its origin.
-
-        The ray and the result are in the cornea's own frame. For a ray that does not meet the surface, the
-        ``intersects`` field of the result is False.
-        """
-        return _first_crossing(self.anterior_surface(), ray)
-
-    def normal_at(self, point: Point3D) -> Direction3D:
-        """Unit normal of the anterior surface at a point on it, pointing to the front of the eye.
-
-        The point and the normal are in the cornea's own frame.
-        """
-        return _normal_at(self.anterior_surface(), point)
-
-    def intersect_posterior(self, ray: Ray) -> IntersectionResult:
-        """Find where a ray first meets the posterior surface, at or in front of its origin.
-
-        The ray and the result are in the cornea's own frame. For a ray that does not meet the surface, the
-        ``intersects`` field of the result is False.
-        """
-        return _first_crossing(self.posterior_surface(), ray)
-
-    def normal_at_posterior(self, point: Point3D) -> Direction3D:
-        """Unit normal of the posterior surface at a point on it, pointing to the front of the eye.
-
-        The point and the normal are in the cornea's own frame.
-        """
-        return _normal_at(self.posterior_surface(), point)
 
     @abstractmethod
     def _anterior_conic_k(self) -> float:

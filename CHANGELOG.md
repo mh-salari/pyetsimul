@@ -155,17 +155,12 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `eye.eyelid.lower_margin`. `Eyelid.phi_max`, `lower_cap_fraction`, `ellipse_width_to_height` and
   `compute_opening_band` are removed, and `create_eyelid` no longer takes `phi_max`.
 
-- **Fixed: `intersect` and `normal_at` of a toric cornea ignored its toric shape.**
-  Before, `ToricCornea.intersect` and `ToricCornea.normal_at` used the conic that the toric surface is built on, so
-  they gave the point and the normal of a surface that is the same all round its axis. The camera image was not
-  affected, because the pupil and the glint were already computed on the toric surface. Now both methods use the toric
-  surface.
-
-- **Changed: `intersect` of a cornea always returns a result, and only a crossing in front of the ray.**
-  Before, a ray that missed a conic cornea gave `None`, and a ray that missed a spherical cornea gave a result with
-  `intersects=False`. A spherical cornea also returned a crossing that lay behind the start of the ray. Now
-  `intersect` and `intersect_posterior` of every cornea return a result, with `intersects=False` for a ray that does
-  not meet the surface at or in front of its start.
+- **Removed: `intersect`, `normal_at`, `intersect_posterior` and `normal_at_posterior` of a cornea.**
+  Before, a cornea had these four methods for a single ray. On a toric cornea, `intersect` and `normal_at` ignored the
+  toric shape and used the conic that it is built on. Now the methods are removed, and the two surfaces of a cornea do
+  this work. `cornea.anterior_surface()` and `cornea.posterior_surface()` give them, and the anterior surface of a
+  toric cornea is toric. `surface.intersect(origins, directions)` finds where rays meet a surface and
+  `surface.normal(points)` gives its normals there, for `(N, 3)` arrays in the cornea's own frame.
 
 - **Changed: one function, `find_reflection`, finds the glint on every surface, and it is faster.**
   Before, `find_reflection_sphere` found the glint on a sphere and `find_reflection_conic` on a conic, each with the

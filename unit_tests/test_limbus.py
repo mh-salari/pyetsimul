@@ -1,19 +1,20 @@
 """Unit tests for the limbus: its diameter, the depth that follows from the corneal shape, and diameter_at_depth."""
 
+import numpy as np
 import pytest
 
 from pyetsimul.core.cornea import ConicCornea, SphericalCornea
 from pyetsimul.core.eye import Eye
 from pyetsimul.core.eye_model import EyeModel, get_eye_model
-from pyetsimul.types import Direction3D, Position3D, Ray
 
 
 def surface_depth_at_limbus(eye: Eye) -> float:
     """Depth behind the apex at which the anterior surface is limbus_diameter wide, found by ray intersection."""
     apex = eye.cornea.get_apex_position()
     half_width = eye.cornea.limbus_diameter / 2.0
-    ray = Ray(origin=Position3D(apex.x + half_width, apex.y, apex.z - 5.0), direction=Direction3D(0.0, 0.0, 1.0))
-    return eye.cornea.intersect(ray).point.z - apex.z
+    origin = np.array([[apex.x + half_width, apex.y, apex.z - 5.0]])
+    points, _meets = eye.cornea.anterior_surface().intersect(origin, np.array([[0.0, 0.0, 1.0]]))
+    return points[0, 2] - apex.z
 
 
 @pytest.mark.parametrize("model", [EyeModel(), EyeModel(cornea=SphericalCornea()), get_eye_model("et_simul")])
