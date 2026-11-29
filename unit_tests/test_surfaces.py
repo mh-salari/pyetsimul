@@ -143,3 +143,27 @@ def test_ray_beside_a_conic_does_not_meet_it() -> None:
     origin = CENTER + np.array([3 * RADIUS, 0.0, -50.0])
     _points, meets = CONIC.intersect(origin[None, :], np.array([[0.0, 0.0, 1.0]]))
     assert not meets[0]
+
+
+# ---------------------------------------------------------------------------
+# One ray in plain numbers
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("surface", [SPHERE, CONIC, TORIC], ids=["sphere", "conic", "toric"])
+def test_methods_for_one_ray_equal_the_methods_for_many(surface: SphereSurface | ConicSurface) -> None:
+    """The point and the normal for a single direction equal the row that the array methods give for it."""
+    d = directions(20)
+    points, found = surface.point_along(d)
+    normals = surface.normal(points)
+    assert found.all()
+    for direction, point, normal in zip(d, points, normals, strict=True):
+        one_point = surface.point_along_one(tuple(direction.tolist()))
+        npt.assert_allclose(one_point, point, rtol=0, atol=1e-13)
+        npt.assert_allclose(surface.normal_one(one_point), normal, rtol=0, atol=1e-13)
+
+
+@pytest.mark.parametrize("surface", [SPHERE, CONIC], ids=["sphere", "conic"])
+def test_direction_of_length_0_has_no_point(surface: SphereSurface | ConicSurface) -> None:
+    """A direction of length 0 names no point of the surface."""
+    assert surface.point_along_one((0.0, 0.0, 0.0)) is None

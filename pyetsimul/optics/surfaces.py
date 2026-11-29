@@ -1,9 +1,13 @@
 """Surfaces of the eye that light rays cross."""
 
+import math
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
+
+# The three coordinates of one point or of one direction, in plain numbers.
+Triple = tuple[float, float, float]
 
 _MIN_RAY_PARAMETER = 1e-12  # a crossing nearer to the start of a ray than this distance is the start itself
 _MIN_GRADIENT_LENGTH = 1e-15  # a gradient shorter than this is zero and gives no normal
@@ -26,6 +30,9 @@ class Surface(ABC):
     A surface answers three questions for many rays at once: where a ray meets it, which way it faces at a
     point, and which of its points lies in a given direction from its centre. Points and directions are
     ``(N, 3)`` arrays in mm, with one row for each ray.
+
+    The two methods that end in ``_one`` answer the last two questions for a single ray, in plain numbers. A search
+    that follows one ray at a time is faster with them.
 
     Attributes:
         center: The centre of the surface, as an array of 3 numbers in mm.
@@ -52,6 +59,17 @@ class Surface(ABC):
         Returns the points, and an array that is True where the direction meets the surface.
         """
 
+    @abstractmethod
+    def normal_one(self, point: Triple) -> Triple:
+        """Unit normal of the surface at one point, pointing away from its centre."""
+
+    @abstractmethod
+    def point_along_one(self, direction: Triple) -> Triple | None:
+        """Find the point of the surface that lies in one direction from its centre.
+
+        Returns None where the direction does not meet the surface.
+        """
+
 
 # ---------------------------------------------------------------------------
 # Sphere
@@ -70,10 +88,12 @@ class SphereSurface(Surface):
 
     center: np.ndarray
     radius: float
+    _center_xyz: Triple = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        """Store the centre as an array of floats."""
+        """Store the centre as an array of floats, and as plain numbers for the methods for a single ray."""
         object.__setattr__(self, "center", np.asarray(self.center, dtype=float))
+        object.__setattr__(self, "_center_xyz", tuple(float(value) for value in self.center))
 
     def intersect(self, origins: np.ndarray, directions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Find where each ray first meets the sphere, at or in front of its origin.
@@ -104,6 +124,29 @@ class SphereSurface(Surface):
         """
         d = unit_rows(directions)
         return self.center + self.radius * d, np.ones(d.shape[0], dtype=bool)
+
+    def normal_one(self, point: Triple) -> Triple:
+        """Unit normal of the sphere at one point, pointing away from its centre."""
+        cx, cy, cz = self._center_xyz
+        nx, ny, nz = point[0] - cx, point[1] - cy, point[2] - cz
+        length = math.sqrt(nx * nx + ny * ny + nz * nz)
+        return nx / length, ny / length, nz / length
+
+    def point_along_one(self, direction: Triple) -> Triple | None:
+        """Find the point of the sphere that lies in one direction from its centre.
+
+        Returns None for a direction of length 0.
+        """
+        dx, dy, dz = direction
+        length = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if not length > 0.0:
+            return None
+        cx, cy, cz = self._center_xyz
+        return (
+            cx + self.radius * (dx / length),
+            cy + self.radius * (dy / length),
+            cz + self.radius * (dz / length),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -138,10 +181,12 @@ class ConicSurface(Surface):
     axx: float = 1.0
     ayy: float = 1.0
     axy: float = 0.0
+    _center_xyz: Triple = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        """Store the centre as an array of floats."""
+        """Store the centre as an array of floats, and as plain numbers for the methods for a single ray."""
         object.__setattr__(self, "center", np.asarray(self.center, dtype=float))
+        object.__setattr__(self, "_center_xyz", tuple(float(value) for value in self.center))
 
     def _apex_z(self) -> float:
         """The z coordinate of the apex."""
@@ -153,10 +198,22 @@ class ConicSurface(Surface):
         A point ``origin + t direction`` lies on the surface where t solves this equation. The discriminant is
         negative for a ray that misses the surface.
         """
+        return self._coefficients(
+            origins[:, 0] - self.center[0],
+            origins[:, 1] - self.center[1],
+            origins[:, 2] - self._apex_z(),
+            directions[:, 0],
+            directions[:, 1],
+            directions[:, 2],
+        )
+
+    def _coefficients(self, ox, oy, oz, dx, dy, dz):  # noqa: ANN001, ANN202
+        """Coefficients a and b and the discriminant of ``a t^2 + b t + c = 0`` for a ray.
+
+        ``(ox, oy, oz)`` is the origin of the ray measured from the apex, and ``(dx, dy, dz)`` is its direction.
+        Each argument is a number, or an array with one value for each ray.
+        """
         k = self.conic_constant
-        ox, oy = origins[:, 0] - self.center[0], origins[:, 1] - self.center[1]
-        oz = origins[:, 2] - self._apex_z()
-        dx, dy, dz = directions[:, 0], directions[:, 1], directions[:, 2]
         a = self.axx * dx * dx + self.ayy * dy * dy + 2.0 * self.axy * dx * dy + (1.0 + k) * dz * dz
         b = 2.0 * (
             self.axx * ox * dx
@@ -173,6 +230,18 @@ class ConicSurface(Surface):
             - 2.0 * self.radius * oz
         )
         return a, b, b * b - 4.0 * a * c
+
+    def _gradient(self, ox, oy, oz):  # noqa: ANN001, ANN202
+        """The three components of the gradient of the left side of the surface equation at a point.
+
+        ``(ox, oy, oz)`` is the point measured from the apex. Each argument is a number, or an array with one
+        value for each point.
+        """
+        return (
+            2.0 * (self.axx * ox + self.axy * oy),
+            2.0 * (self.ayy * oy + self.axy * ox),
+            2.0 * (1.0 + self.conic_constant) * oz - 2.0 * self.radius,
+        )
 
     def intersect(self, origins: np.ndarray, directions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Find where each ray first meets the conic, at or in front of its origin.
@@ -194,12 +263,12 @@ class ConicSurface(Surface):
 
         The normal is the gradient of the left side of the surface equation.
         """
-        k = self.conic_constant
-        ox, oy = points[:, 0] - self.center[0], points[:, 1] - self.center[1]
-        nx = 2.0 * (self.axx * ox + self.axy * oy)
-        ny = 2.0 * (self.ayy * oy + self.axy * ox)
-        nz = 2.0 * (1.0 + k) * (points[:, 2] - self._apex_z()) - 2.0 * self.radius
-        gradient = np.stack([nx, ny, nz], axis=-1)
+        gradient = np.stack(
+            self._gradient(
+                points[:, 0] - self.center[0], points[:, 1] - self.center[1], points[:, 2] - self._apex_z()
+            ),
+            axis=-1,
+        )
         length = np.linalg.norm(gradient, axis=-1, keepdims=True)
         normal = gradient / np.where(length > 0.0, length, 1.0)
         # The gradient is zero only at the centre of the conic, which is not on the surface. A point there gets
@@ -225,3 +294,39 @@ class ConicSurface(Surface):
         use_larger = np.abs(larger) > _MIN_RAY_PARAMETER
         t = np.where(use_larger, larger, smaller)
         return self.center + t[:, None] * d, meets & (use_larger | (np.abs(smaller) > _MIN_RAY_PARAMETER))
+
+    def normal_one(self, point: Triple) -> Triple:
+        """Unit normal of the conic at one point, pointing away from its centre."""
+        cx, cy, cz = self._center_xyz
+        apex_z = cz - self.radius / (1.0 + self.conic_constant)
+        nx, ny, nz = self._gradient(point[0] - cx, point[1] - cy, point[2] - apex_z)
+        length = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if length < _MIN_GRADIENT_LENGTH:
+            return 0.0, 0.0, 1.0
+        return nx / length, ny / length, nz / length
+
+    def point_along_one(self, direction: Triple) -> Triple | None:
+        """Find the point of the conic that lies in one direction from its centre.
+
+        Returns None where the direction does not meet the conic.
+        """
+        dx, dy, dz = direction
+        length = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if not length > 0.0:
+            return None
+        dx, dy, dz = dx / length, dy / length, dz / length
+        cx, cy, cz = self._center_xyz
+        a, b, discriminant = self._coefficients(0.0, 0.0, self.radius / (1.0 + self.conic_constant), dx, dy, dz)
+        if discriminant < 0.0:
+            return None
+        root = math.sqrt(discriminant)
+        t1 = (-b + root) / (2.0 * a)
+        t2 = (-b - root) / (2.0 * a)
+        larger, smaller = max(t1, t2), min(t1, t2)
+        if abs(larger) > _MIN_RAY_PARAMETER:
+            t = larger
+        elif abs(smaller) > _MIN_RAY_PARAMETER:
+            t = smaller
+        else:
+            return None
+        return cx + t * dx, cy + t * dy, cz + t * dz

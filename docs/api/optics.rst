@@ -24,6 +24,14 @@ Refractions
    :undoc-members:
    :show-inheritance:
 
+Surfaces
+--------
+
+.. automodule:: pyetsimul.optics.surfaces
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 Pupil Imaging
 -------------
 

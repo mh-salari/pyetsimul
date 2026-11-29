@@ -3,20 +3,21 @@
 Implements geometric and optimization-based methods for finding glint positions on spherical and conic surfaces.
 """
 
+import math
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
-from scipy.optimize import brentq, fsolve
+from scipy.optimize import fsolve
 
 from ..geometry.intersections import (
     conic_surface_normal,
     intersect_ray_circle,
     intersect_ray_conic,
     intersect_ray_sphere,
-    point_on_conic_surface,
 )
 from ..log import debug
 from ..types import Direction3D, IntersectionResult, Point3D, Position3D, Ray
+from .surfaces import Surface, Triple
 
 if TYPE_CHECKING:
     from ..core.camera import Camera
@@ -24,83 +25,10 @@ if TYPE_CHECKING:
     from ..core.light import Light
 
 
-def _reflection_objective_sphere(
-    a: float, light_pos: Position3D, camera_pos: Position3D, sphere_center: Position3D, sphere_radius: float
-) -> tuple[float, Point3D]:
-    """Objective function for reflection finding on sphere.
+# ---------------------------------------------------------------------------
+# The glint of a light on a surface
+# ---------------------------------------------------------------------------
 
-    Uses interpolation between light and camera directions to find reflection point.
-    Returns angle difference between incident and reflected rays for optimization.
-
-    Args:
-        a: Interpolation parameter between light and camera directions
-        light_pos: Light source position
-        camera_pos: Camera position
-        sphere_center: Sphere center position
-        sphere_radius: Sphere radius
-
-    Returns:
-        Tuple of (angle_diff, glint_pos) where angle_diff is the reflection angle error
-        and glint_pos is the potential glint position
-
-    """
-    # Suppress numpy warnings to provide cleaner reflection error messages
-    with np.errstate(invalid="ignore", divide="ignore"):
-        # Calculate directions from sphere center to light and camera
-        to_camera = (camera_pos - sphere_center).normalize()
-        to_light = (light_pos - sphere_center).normalize()
-
-        # Interpolate between directions and normalize
-        n_vec = (to_camera * a + to_light * (1 - a)).normalize()
-
-        # Calculate glint position on sphere surface
-        glint_pos = sphere_center.to_point3d() + (n_vec * sphere_radius)
-
-        # Calculate angle differences for reflection law validation
-        camera_to_glint = (camera_pos.to_point3d() - glint_pos).normalize()
-        light_to_glint = (light_pos.to_point3d() - glint_pos).normalize()
-
-        angle_c = np.arccos(np.clip(n_vec.dot(camera_to_glint), -1, 1))
-        angle_l = np.arccos(np.clip(n_vec.dot(light_to_glint), -1, 1))
-        angle_diff = angle_c - angle_l
-        return angle_diff, glint_pos
-
-
-def find_reflection_sphere(
-    light_pos: Position3D, camera_pos: Position3D, sphere_center: Position3D, sphere_radius: float
-) -> Point3D | None:
-    """Find reflection point on sphere surface.
-
-    Uses optimization to find point where light ray reflects to camera position.
-    Implements reflection law using numerical root finding.
-
-    Args:
-        light_pos: Light source position
-        camera_pos: Camera position
-        sphere_center: Sphere center position
-        sphere_radius: Sphere radius
-
-    Returns:
-        Position of glint on sphere surface, or None if no reflection found
-
-    """
-    try:
-        alpha = brentq(
-            lambda a: _reflection_objective_sphere(a, light_pos, camera_pos, sphere_center, sphere_radius)[0], 0, 1
-        )
-        _, glint_pos = _reflection_objective_sphere(
-            cast("float", alpha), light_pos, camera_pos, sphere_center, sphere_radius
-        )
-        return glint_pos
-    except ValueError:
-        debug(
-            f"No glint found due to degenerate geometry: Light={light_pos}, Camera={camera_pos}, "
-            f"Sphere center={sphere_center}"
-        )
-        return None
-
-
-# Conic reflection solve.
 _REFLECTION_SOLVER_XTOL = 1e-13  # relative step at which the root finder stops
 # Largest accepted length of the difference between the unit direction of the reflected ray and the unit
 # direction from the glint to the camera.
@@ -109,132 +37,129 @@ _NO_SURFACE_RESIDUAL = 1e10  # residual of a search direction that does not meet
 _OPPOSITE_DIRECTIONS_TOL = 1e-12  # length of the bisector below which the light and the camera are opposite
 
 
-def _reflection_mismatch_conic(
+def _unit(x: float, y: float, z: float) -> Triple:
+    """The direction ``(x, y, z)`` scaled to length 1."""
+    length = math.sqrt(x * x + y * y + z * z)
+    return x / length, y / length, z / length
+
+
+def _reflection_mismatch(
     params: np.ndarray,
-    bisector: np.ndarray,
-    across: tuple[np.ndarray, np.ndarray],
-    light_pos: Position3D,
-    camera_pos: Position3D,
-    conic_center: Position3D,
-    radius: float,
-    conic_constant: float,
-    lateral: tuple[float, float, float],
-) -> tuple[np.ndarray, Point3D] | None:
+    bisector: Triple,
+    across: tuple[Triple, Triple],
+    light: Triple,
+    camera: Triple,
+    surface: Surface,
+) -> tuple[Triple, Triple] | None:
     """Reflection-law mismatch at the surface point that the search parameters name, and that point.
 
-    The point lies in the direction ``bisector + a * across[0] + b * across[1]`` from the conic centre. The
-    mismatch is the unit direction of the ray reflected there minus the unit direction from the point to the
-    camera; it is the zero vector at the glint. None if the direction does not meet the surface.
+    The point lies in the direction ``bisector + a * across[0] + b * across[1]`` from the centre of the surface.
+    The mismatch is the unit direction of the ray reflected there minus the unit direction from the point to the
+    camera. It is the zero vector at the glint. None if the direction does not meet the surface.
     """
-    direction = bisector + params[0] * across[0] + params[1] * across[1]
-    n_vec = Direction3D(direction[0], direction[1], direction[2])
-    glint_pos = point_on_conic_surface(conic_center, n_vec, radius, conic_constant, *lateral)
-    if glint_pos is None:
+    a, b = float(params[0]), float(params[1])
+    first, second = across
+    glint = surface.point_along_one((
+        bisector[0] + a * first[0] + b * second[0],
+        bisector[1] + a * first[1] + b * second[1],
+        bisector[2] + a * first[2] + b * second[2],
+    ))
+    if glint is None:
         return None
-
-    surface_normal = conic_surface_normal(glint_pos, conic_center, radius, conic_constant, *lateral)
-    n = np.array([surface_normal.x, surface_normal.y, surface_normal.z])
-
-    # Incident direction: light -> glint (pointing inward)
-    d_in = np.array([glint_pos.x - light_pos.x, glint_pos.y - light_pos.y, glint_pos.z - light_pos.z])
-    d_in /= np.linalg.norm(d_in)
-
-    # Camera direction: glint -> camera (pointing outward)
-    d_cam = np.array([camera_pos.x - glint_pos.x, camera_pos.y - glint_pos.y, camera_pos.z - glint_pos.z])
-    d_cam /= np.linalg.norm(d_cam)
-
-    reflected = d_in - 2.0 * (n @ d_in) * n
-    return reflected - d_cam, glint_pos
+    nx, ny, nz = surface.normal_one(glint)
+    # The ray arrives from the light and leaves toward the camera.
+    ix, iy, iz = _unit(glint[0] - light[0], glint[1] - light[1], glint[2] - light[2])
+    ox, oy, oz = _unit(camera[0] - glint[0], camera[1] - glint[1], camera[2] - glint[2])
+    twice_along_normal = 2.0 * (nx * ix + ny * iy + nz * iz)
+    mismatch = (
+        ix - twice_along_normal * nx - ox,
+        iy - twice_along_normal * ny - oy,
+        iz - twice_along_normal * nz - oz,
+    )
+    return mismatch, glint
 
 
-def _reflection_residuals_conic(
-    params: np.ndarray, bisector: np.ndarray, across: tuple[np.ndarray, np.ndarray], *surface: object
-) -> np.ndarray:
-    """Residual function for 2D reflection finding on conic surface.
+def _reflection_residuals(
+    params: np.ndarray,
+    bisector: Triple,
+    across: tuple[Triple, Triple],
+    light: Triple,
+    camera: Triple,
+    surface: Surface,
+) -> list[float]:
+    """The two components of the reflection-law mismatch along the two search directions.
 
-    The two components of the reflection-law mismatch along the two search directions. Both are zero where
-    the ray from the light reflects to the camera, also for a light at the camera position, where the ray
-    returns along the surface normal. ``surface`` holds the remaining arguments of
-    ``_reflection_mismatch_conic``.
+    Both are zero where the ray from the light reflects to the camera, also for a light at the camera position,
+    where the ray returns along the surface normal.
     """
-    found = _reflection_mismatch_conic(params, bisector, across, *surface)
+    found = _reflection_mismatch(params, bisector, across, light, camera, surface)
     if found is None:
-        return np.array([_NO_SURFACE_RESIDUAL, _NO_SURFACE_RESIDUAL])
-    mismatch, _ = found
-    return np.array([mismatch @ across[0], mismatch @ across[1]])
+        return [_NO_SURFACE_RESIDUAL, _NO_SURFACE_RESIDUAL]
+    (mx, my, mz), _ = found
+    first, second = across
+    return [mx * first[0] + my * first[1] + mz * first[2], mx * second[0] + my * second[1] + mz * second[2]]
 
 
-def find_reflection_conic(
-    light_pos: Position3D,
-    camera_pos: Position3D,
-    conic_center: Position3D,
-    radius: float,
-    conic_constant: float,
-    axx: float = 1.0,
-    ayy: float = 1.0,
-    axy: float = 0.0,
-) -> Point3D | None:
-    """Find reflection point on conic surface.
+def find_reflection(light_pos: Position3D, camera_pos: Position3D, surface: Surface) -> Point3D | None:
+    """Find the glint of a light on a surface, the point where a ray from the light reflects to the camera.
 
-    Uses 2D root-finding to find the point where light ray reflects to camera. The search starts in the
-    direction that bisects the directions from the conic centre to the light and to the camera, and moves
-    along two directions perpendicular to it. Two are needed because on an aspherical surface the reflection
-    point does not have to lie in the light-center-camera plane.
+    The search starts in the direction that bisects the directions from the centre of the surface to the light
+    and to the camera, and moves along two directions perpendicular to it. Two are needed because on a surface
+    that is not a sphere the glint does not have to lie in the plane of the light, the centre and the camera.
 
     Args:
-        light_pos: Light source position
-        camera_pos: Camera position
-        conic_center: Conic center position (typically corneal apex)
-        radius: Radius of curvature at apex (mm)
-        conic_constant: Conic constant (k < 0 for prolate, k = 0 for sphere, k > 0 for oblate)
-        axx: Lateral x^2 coefficient. Default 1.0; with ayy and axy other than (1, 1, 0) the surface
-            becomes toric, its two meridian apex radii R/axx and R/ayy with axy setting the steep axis.
-        ayy: Lateral y^2 coefficient. Default 1.0.
-        axy: Lateral cross-term coefficient. Default 0.0.
+        light_pos: Position of the light.
+        camera_pos: Position of the camera.
+        surface: The reflecting surface, in the same coordinates as the two positions.
 
     Returns:
-        Position of glint on conic surface, or None if no reflection found
+        Position of the glint on the surface, or None if no glint is found.
 
     """
-    try:
-        to_camera_dir = (camera_pos - conic_center).normalize()
-        to_light_dir = (light_pos - conic_center).normalize()
-        to_camera = np.array([to_camera_dir.x, to_camera_dir.y, to_camera_dir.z])
-        to_light = np.array([to_light_dir.x, to_light_dir.y, to_light_dir.z])
-
-        bisector = to_camera + to_light
-        bisector_norm = np.linalg.norm(bisector)
-        if bisector_norm < _OPPOSITE_DIRECTIONS_TOL:
-            debug(
-                f"No glint found: the light at {light_pos} and the camera at {camera_pos} are on opposite sides "
-                "of the conic"
-            )
-            return None
-        bisector /= bisector_norm
-
-        # Two unit directions perpendicular to the bisector and to each other, built from the coordinate
-        # axis that is least aligned with it.
-        axis = np.eye(3)[np.argmin(np.abs(bisector))]
-        first = axis - (axis @ bisector) * bisector
-        first /= np.linalg.norm(first)
-        across = (first, np.cross(bisector, first))
-
-        search = (bisector, across, light_pos, camera_pos, conic_center, radius, conic_constant, (axx, ayy, axy))
-        # With full_output the root finder reports how it stopped as a value and not as a warning. The solution
-        # is judged by its mismatch: at this step tolerance the finder also stops where rounding leaves it no
-        # further progress, which is a solution, and on directions that miss the surface, which is not.
-        solution, *_ = fsolve(
-            _reflection_residuals_conic, x0=np.zeros(2), args=search, xtol=_REFLECTION_SOLVER_XTOL, full_output=True
+    to_camera = np.array([camera_pos.x, camera_pos.y, camera_pos.z], dtype=float) - surface.center
+    to_light = np.array([light_pos.x, light_pos.y, light_pos.z], dtype=float) - surface.center
+    camera_distance, light_distance = np.linalg.norm(to_camera), np.linalg.norm(to_light)
+    if not (camera_distance > 0.0 and light_distance > 0.0):
+        debug(
+            f"No glint found: the light at {light_pos} or the camera at {camera_pos} is at the centre of the surface"
         )
-        found = _reflection_mismatch_conic(solution, *search)
-        if found is None or np.linalg.norm(found[0]) > _REFLECTION_TOL:
-            debug(f"No glint found: the reflection solver did not converge. Light={light_pos}, Camera={camera_pos}")
-            return None
-        return found[1]
-
-    except (ValueError, TypeError):
-        debug(f"No glint found on conic surface: Light={light_pos}, Camera={camera_pos}, Conic center={conic_center}")
         return None
+
+    bisector = to_camera / camera_distance + to_light / light_distance
+    bisector_norm = np.linalg.norm(bisector)
+    if bisector_norm < _OPPOSITE_DIRECTIONS_TOL:
+        debug(
+            f"No glint found: the light at {light_pos} and the camera at {camera_pos} are on opposite sides "
+            "of the surface"
+        )
+        return None
+    bisector /= bisector_norm
+
+    # Two unit directions perpendicular to the bisector and to each other, built from the coordinate
+    # axis that is least aligned with it.
+    axis = np.eye(3)[np.argmin(np.abs(bisector))]
+    first = axis - (axis @ bisector) * bisector
+    first /= np.linalg.norm(first)
+    second = np.cross(bisector, first)
+
+    search = (
+        tuple(bisector.tolist()),
+        (tuple(first.tolist()), tuple(second.tolist())),
+        (float(light_pos.x), float(light_pos.y), float(light_pos.z)),
+        (float(camera_pos.x), float(camera_pos.y), float(camera_pos.z)),
+        surface,
+    )
+    # With full_output the root finder reports how it stopped as a value and not as a warning. The solution is
+    # judged by its mismatch. At this step tolerance the finder also stops where rounding leaves it no further
+    # progress, which is a solution, and on directions that miss the surface, which is not.
+    solution, *_ = fsolve(
+        _reflection_residuals, x0=np.zeros(2), args=search, xtol=_REFLECTION_SOLVER_XTOL, full_output=True
+    )
+    found = _reflection_mismatch(solution, *search)
+    if found is None or math.sqrt(sum(component * component for component in found[0])) > _REFLECTION_TOL:
+        debug(f"No glint found: the reflection solver did not converge. Light={light_pos}, Camera={camera_pos}")
+        return None
+    return Point3D(*found[1])
 
 
 def reflect_ray_circle(

@@ -349,6 +349,13 @@ class Cornea(ABC):
         anterior = self._anterior_surface()
         return replace(anterior, center=anterior.center - np.array([0.0, 0.0, self.tear_film_thickness]))
 
+    def _outer_surface(self) -> Surface:
+        """The outermost surface, which a light reflects off for the glint.
+
+        It is the front surface of the tear film when the cornea has one, and the anterior surface otherwise.
+        """
+        return self._tear_surface() if self.use_tear_film else self._anterior_surface()
+
     def _refracting_surfaces(
         self, n_outside: float, n_cornea: float, n_aqueous: float
     ) -> tuple[list[tuple[Surface, float]], float]:
@@ -441,9 +448,9 @@ class Cornea(ABC):
         world = eye_transform @ np.array([local[0], local[1], local[2], 1.0])
         return Point3D(world[0], world[1], world[2])
 
-    @abstractmethod
     def _find_reflection_own_frame(self, light: Position3D, camera: Position3D) -> Point3D | None:
-        """Glint on the corneal surface, with the light, the camera and the result in the cornea's own frame."""
+        """Glint on the outermost surface, with the light, the camera and the result in the cornea's own frame."""
+        return reflections.find_reflection(light, camera, self._outer_surface())
 
     def find_refraction(
         self,
@@ -803,10 +810,6 @@ class SphericalCornea(Cornea):
         center = self.get_posterior_center()
         return SphereSurface(np.array([center.x, center.y, center.z]), self.posterior_radius)
 
-    def _find_reflection_own_frame(self, light: Position3D, camera: Position3D) -> Point3D | None:
-        """Glint on the anterior sphere."""
-        return reflections.find_reflection_sphere(light, camera, self.center, self.anterior_radius)
-
     def _find_refraction_batch_own_frame(
         self, camera: np.ndarray, objects: np.ndarray, n_outside: float, n_cornea: float, n_aqueous: float
     ) -> tuple[np.ndarray, np.ndarray]:
@@ -1025,26 +1028,6 @@ class ConicCornea(Cornea):
         becomes astigmatic (two principal-meridian radii at an axis).
         """
         return 1.0, 1.0, 0.0
-
-    def _find_reflection_own_frame(self, light: Position3D, camera: Position3D) -> Point3D | None:
-        """Glint on the outermost surface: the tear surface with a tear film, else the anterior one.
-
-        The reflection solver works on that surface, toric when the lateral coefficients are not symmetric.
-        """
-        axx, ayy, axy = self._anterior_lateral_coeffs()
-        return reflections.find_reflection_conic(
-            light, camera, self._outer_surface_center(), self.anterior_radius, self.anterior_k, axx, ayy, axy
-        )
-
-    def _outer_surface_center(self) -> Position3D:
-        """Centre of the outermost surface, the one light reflects off for the glint.
-
-        With a tear film it is the tear surface: the anterior shape shifted forward by the film thickness.
-        Without one it is the anterior surface.
-        """
-        if not self.use_tear_film:
-            return self.center
-        return Position3D(self.center.x, self.center.y, self.center.z - self.tear_film_thickness)  # toward the apex
 
     def _anterior_surface(self) -> ConicSurface:
         """The anterior conic, in the cornea's own frame. It is toric when the cornea is."""

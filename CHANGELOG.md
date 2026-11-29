@@ -167,6 +167,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `intersect` and `intersect_posterior` of every cornea return a result, with `intersects=False` for a ray that does
   not meet the surface at or in front of its start.
 
+- **Changed: one function, `find_reflection`, finds the glint on every surface, and it is faster.**
+  Before, `find_reflection_sphere` found the glint on a sphere and `find_reflection_conic` on a conic, each with the
+  surface given as loose numbers. Now `find_reflection(light_pos, camera_pos, surface)` finds the glint on a surface
+  object, a `SphereSurface` or a `ConicSurface` from `pyetsimul.optics.surfaces`. `find_reflection_sphere` and
+  `find_reflection_conic` are removed. A camera image of the default eye with two lights takes about a third less
+  time than before. The positions of the glints change by less than 1e-11 mm.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
