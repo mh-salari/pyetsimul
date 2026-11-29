@@ -98,10 +98,17 @@ def _limbus_ring_radius(
 
 @dataclass
 class Cornea(ABC):
-    """Abstract base class for different corneal models.
+    """Base class of the cornea models.
 
-    Defines common interface for corneal models to ensure interchangeability.
-    Provides unified interface for intersection, reflection, and refraction calculations.
+    A cornea has a position in the eye, an anterior and a posterior surface, and a limbus. It finds the reflection
+    of a light and the refraction of a ray at its surfaces.
+
+    Every cornea class has these values, as fields or as properties:
+        anterior_radius: Radius of the anterior surface at its apex, in mm.
+        posterior_radius: Radius of the posterior surface at its apex, in mm.
+        thickness: Central thickness in mm.
+        limbus_diameter: Diameter of the limbus in mm.
+        refractive_index: Refractive index of the cornea.
     """
 
     center_init: InitVar[Position3D | None] = None
@@ -197,6 +204,24 @@ class Cornea(ABC):
     @abstractmethod
     def cornea_type(self) -> str:
         """Return the type name of this cornea model."""
+
+    @property
+    @abstractmethod
+    def apex_position(self) -> Position3D:
+        """The apex of the anterior surface, in the cornea's own frame."""
+
+    @property
+    @abstractmethod
+    def posterior_center(self) -> Position3D:
+        """The center of curvature of the posterior surface, in the cornea's own frame."""
+
+    @property
+    @abstractmethod
+    def scale_factor(self) -> float:
+        """Factor that scales the dimensions of the eye with the corneal radius.
+
+        It is 1 for a cornea with absolute dimensions.
+        """
 
     @abstractmethod
     def calculate_center_position(self, axial_length: float) -> Position3D:
