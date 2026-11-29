@@ -24,14 +24,6 @@ Plane Detection
    :undoc-members:
    :show-inheritance:
 
-Intersections
--------------
-
-.. automodule:: pyetsimul.geometry.intersections
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 Listings Law
 ------------
 

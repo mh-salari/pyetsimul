@@ -174,6 +174,18 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `find_reflection_conic` are removed. A camera image of the default eye with two lights takes about a third less
   time than before. The positions of the glints change by less than 1e-11 mm.
 
+- **Removed: the functions for a single ray on a sphere, a conic, a circle or a plane.**
+  Before, `pyetsimul.geometry.intersections` had `intersect_ray_sphere`, `intersect_ray_conic`,
+  `intersect_ray_circle`, `intersect_ray_plane`, `conic_surface_normal` and `point_on_conic_surface`.
+  `pyetsimul.optics.refractions` had `refract_direction`, `refract_ray_sphere` and `refract_ray_conic`, and
+  `pyetsimul.optics.reflections` had `reflect_ray_sphere`, `reflect_ray_conic` and `reflect_ray_circle`. They were
+  ports of et_simul functions. Now they are removed, and the module `pyetsimul.geometry.intersections` with them. A
+  `SphereSurface` or a `ConicSurface` from `pyetsimul.optics.surfaces` takes their place. Its `intersect` finds where
+  rays meet the surface, its `normal` gives the normal there, and `trace_path` from
+  `pyetsimul.optics.refraction_batch` refracts or reflects rays at it. A surface finds only a crossing in front of the
+  start of a ray, where the old function for a sphere also returned a crossing behind it. The two surfaces of a cornea
+  are `cornea.anterior_surface()` and `cornea.posterior_surface()`.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

@@ -4,20 +4,14 @@ Implements geometric and optimization-based methods for finding glint positions 
 """
 
 import math
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import fsolve
 
-from ..geometry.intersections import (
-    conic_surface_normal,
-    intersect_ray_circle,
-    intersect_ray_conic,
-    intersect_ray_sphere,
-)
 from ..log import debug
-from ..types import Direction3D, IntersectionResult, Point3D, Position3D, Ray
-from .surfaces import Surface, Triple
+from ..types import Point3D, Position3D
+from .surfaces import SphereSurface, Surface, Triple
 
 if TYPE_CHECKING:
     from ..core.camera import Camera
@@ -162,139 +156,6 @@ def find_reflection(light_pos: Position3D, camera_pos: Position3D, surface: Surf
     return Point3D(*found[1])
 
 
-def reflect_ray_circle(
-    ray: Ray, circle_center: Point3D, circle_radius: float
-) -> tuple[IntersectionResult | None, Ray | None]:
-    """Reflect ray off circle surface.
-
-    Finds intersection point and computes reflected ray direction using reflection law.
-    Uses 2D circle geometry in x,y plane for surface normal calculation.
-
-    Args:
-        ray: Input ray with origin and direction
-        circle_center: Circle center (2D using x,y components)
-        circle_radius: Circle radius
-
-    Returns:
-        Tuple of (intersection_result, reflected_ray) where intersection_result contains
-        the intersection point and reflected_ray is the reflected ray.
-        Returns (None, None) if no intersection.
-
-    """
-    # Find intersection point
-    intersection_result = intersect_ray_circle(ray, circle_center, circle_radius)
-
-    if intersection_result is None or not intersection_result.intersects:
-        return None, None
-
-    intersection_point = cast("Point3D", intersection_result.point)
-
-    # Calculate surface normal at intersection (2D normal in x,y plane)
-    normal_vec = Direction3D(
-        intersection_point.x - circle_center.x,
-        intersection_point.y - circle_center.y,
-        0,  # Circle is in x,y plane
-    ).normalize()
-
-    # Apply reflection formula: reflected = incident - 2*normal*(incident·normal)
-    incident_normalized = ray.direction.normalize()
-    dot_product = incident_normalized.dot(normal_vec)
-    reflected_direction = incident_normalized - normal_vec * (2 * dot_product)
-
-    reflected_ray = Ray(origin=intersection_point, direction=reflected_direction)
-
-    return intersection_result, reflected_ray
-
-
-def reflect_ray_sphere(
-    ray: Ray, sphere_center: Position3D, sphere_radius: float
-) -> tuple[IntersectionResult | None, Ray | None]:
-    """Reflect ray off sphere surface.
-
-    Finds intersection point and computes reflected ray direction using reflection law.
-    Uses outward-pointing surface normal for proper reflection calculation.
-
-    Args:
-        ray: Input ray with origin and direction
-        sphere_center: Sphere center position
-        sphere_radius: Sphere radius
-
-    Returns:
-        Tuple of (intersection_result, reflected_ray) where intersection_result contains
-        the intersection point and reflected_ray is the reflected ray.
-        Returns (None, None) if no intersection.
-
-    """
-    # Find intersection with sphere
-    intersection_result, _ = intersect_ray_sphere(ray, sphere_center, sphere_radius)
-
-    if intersection_result is None or not intersection_result.intersects:
-        return None, None
-
-    intersection_point = cast("Point3D", intersection_result.point)
-
-    # Calculate surface normal at intersection (outward pointing)
-    normal_vec = (intersection_point - sphere_center.to_point3d()).to_direction3d().normalize()
-
-    # Apply reflection formula: reflected = incident - 2*normal*(incident·normal)
-    incident_normalized = ray.direction.normalize()
-    dot_product = incident_normalized.dot(normal_vec)
-    reflected_direction = incident_normalized - normal_vec * (2 * dot_product)
-
-    reflected_ray = Ray(origin=intersection_point, direction=reflected_direction)
-
-    return intersection_result, reflected_ray
-
-
-def reflect_ray_conic(
-    ray: Ray, conic_center: Position3D, radius: float, conic_constant: float
-) -> tuple[IntersectionResult | None, Ray | None]:
-    """Reflect ray off conic surface.
-
-    Finds intersection point and computes reflected ray direction using reflection law.
-    Uses proper conic surface normal calculation for accurate reflection.
-
-    Args:
-        ray: Input ray with origin and direction
-        conic_center: Conic center position (typically corneal apex)
-        radius: Radius parameter (R in the formula, mm)
-        conic_constant: Conic constant (k < 0 for prolate, k = 0 for sphere, k > 0 for oblate)
-
-    Returns:
-        Tuple of (intersection_result, reflected_ray) where:
-
-        - intersection_result: Contains intersection point on conic surface
-        - reflected_ray: Reflected ray
-
-        Returns (None, None) if no intersection.
-
-    """
-    # Find intersection point
-    intersection_result, _ = intersect_ray_conic(ray, conic_center, radius, conic_constant)
-
-    if intersection_result is None or not intersection_result.intersects:
-        return None, None
-
-    intersection_point = cast("Point3D", intersection_result.point)
-
-    # Calculate surface normal at intersection point
-    surface_normal = conic_surface_normal(intersection_point, conic_center, radius, conic_constant)
-
-    # For reflection, we typically want outward-pointing normal
-    center_to_point = intersection_point - conic_center.to_point3d()
-    if surface_normal.dot(center_to_point) < 0:  # Normal points inward
-        surface_normal *= -1  # Flip to point outward
-
-    # Apply reflection formula: reflected = incident - 2*normal*(incident·normal)
-    incident_normalized = ray.direction.normalize()
-    dot_product = incident_normalized.dot(surface_normal)
-    reflected_direction = incident_normalized - surface_normal * (2 * dot_product)
-
-    reflected_ray = Ray(origin=intersection_point, direction=reflected_direction)
-
-    return intersection_result, reflected_ray
-
-
 def find_corneal_reflection(eye: "Eye", light: "Light", camera: "Camera") -> Position3D | None:
     """Finds the position of a corneal reflex.
 
@@ -363,15 +224,17 @@ def find_corneal_reflection_simple(eye: "Eye", light: "Light", camera: "Camera")
 
     # The mirror image lies inside the eye, so its visibility is checked where the camera's line of sight to it
     # crosses the sphere the approximation assumes: there the glint must be on the cornea and not behind the eyelid.
-    line_of_sight = Ray.from_two_points(camera_pos.to_point3d(), cr.to_point3d())
-    surface_hit, _ = intersect_ray_sphere(line_of_sight, cc, eye.cornea.anterior_radius)
-    if not surface_hit.intersects:
+    camera_point = np.array([[camera_pos.x, camera_pos.y, camera_pos.z]], dtype=float)
+    toward_image = np.array([[cr.x - camera_pos.x, cr.y - camera_pos.y, cr.z - camera_pos.z]], dtype=float)
+    sphere = SphereSurface(np.array([cc.x, cc.y, cc.z]), eye.cornea.anterior_radius)
+    surface_hits, meets = sphere.intersect(camera_point, toward_image)
+    if not meets[0]:
         debug(
             f"No simplified glint: the camera's line of sight to the image of the light at {light.position} "
             "misses the cornea"
         )
         return None
-    if not eye.point_on_visible_cornea(Position3D.from_point3d(surface_hit.point)):
+    if not eye.point_on_visible_cornea(Position3D(*surface_hits[0])):
         debug(f"No simplified glint: the image of the light at {light.position} is seen off the visible cornea")
         return None
 

@@ -1,48 +1,25 @@
 """Surface point generation utilities"""
 
-from collections.abc import Callable
-
 import numpy as np
 
-from ..types import Direction3D, Point3D, Ray
+from ..optics.surfaces import Surface
 
 
-def generate(
-    intersection_func: Callable, center: Point3D, radius: float, *args: float, n_points: int = 40
-) -> np.ndarray:
-    """Generate surface points using a given intersection function.
+def generate(surface: Surface, n_points: int = 40) -> np.ndarray:
+    """Generate points spread over a surface.
+
+    The points lie in a grid of directions from the centre of the surface, on both sides of it.
 
     Args:
-        intersection_func: Ray intersection function (intersect_ray_conic, intersect_ray_sphere, etc.)
-        center: Surface center position
-        radius: Surface radius
-        *args: Additional arguments for the intersection function (e.g., k for conic)
+        surface: The surface to take the points from.
         n_points: Number of sampling points per dimension
 
     Returns:
         points: (N, 3) array of surface points
 
     """
-    # Create sampling directions from surface center
     sample_range = np.linspace(-0.8, 0.8, n_points)
-    points = []
-
-    for x_norm in sample_range:
-        for y_norm in sample_range:
-            for z_sign in [-1, 1]:  # Both sides of the surface
-                # Create direction from center
-                direction = Direction3D(x_norm, y_norm, z_sign * 0.5).normalize()
-                ray = Ray(center, direction)
-
-                # Use the provided intersection function with all arguments
-                result1, result2 = intersection_func(ray, center, radius, *args)
-
-                for result in [result1, result2]:
-                    if result is not None and result.intersects:
-                        point = result.point
-                        points.append([point.x, point.y, point.z])
-
-    # Remove duplicates and convert to array
-    points = np.unique(np.array(points), axis=0) if points else np.array([])
-
-    return points
+    x_norm, y_norm, z_norm = np.meshgrid(sample_range, sample_range, np.array([-0.5, 0.5]), indexing="ij")
+    directions = np.column_stack([x_norm.ravel(), y_norm.ravel(), z_norm.ravel()])
+    points, found = surface.point_along(directions)
+    return np.unique(points[found], axis=0)

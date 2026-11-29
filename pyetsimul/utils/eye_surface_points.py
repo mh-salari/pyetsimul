@@ -1,6 +1,5 @@
 """Eye-specific surface point generation utilities that handle transformations."""
 
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -12,9 +11,7 @@ if TYPE_CHECKING:
     from ..core import Eye
 
 
-def generate_corneal_surface_points(
-    eye: "Eye", intersection_func: Callable, surface_type: str = "anterior", n_points: int = 50
-) -> np.ndarray:
+def generate_corneal_surface_points(eye: "Eye", surface_type: str = "anterior", n_points: int = 50) -> np.ndarray:
     """Generate points on a corneal surface in world coordinates.
 
     The points are built in the cornea's own frame and taken to the world with ``eye.cornea_trans``, so they
@@ -22,7 +19,6 @@ def generate_corneal_surface_points(
 
     Args:
         eye: Eye object with cornea and transformation matrix
-        intersection_func: Ray intersection function (intersect_ray_sphere, intersect_ray_conic, etc.)
         surface_type: "anterior" or "posterior" surface
         n_points: Number of sampling points per dimension
 
@@ -30,32 +26,16 @@ def generate_corneal_surface_points(
         points: (N, 3) array of surface points in world coordinates
 
     """
-    # Get local corneal center and radius
     if surface_type == "anterior":
-        center_local = eye.cornea.center
-        radius = eye.cornea.anterior_radius
+        surface = eye.cornea.anterior_surface()
     elif surface_type == "posterior":
-        center_local = eye.cornea.get_posterior_center()
-        radius = eye.cornea.posterior_radius
+        surface = eye.cornea.posterior_surface()
     else:
         raise ValueError(f"Unknown surface_type '{surface_type}'. Use 'anterior' or 'posterior'")
 
-    # Generate surface points in local coordinates first
-    if hasattr(eye.cornea, "anterior_k"):  # Conic cornea
-        k_value = eye.cornea.anterior_k if surface_type == "anterior" else eye.cornea.posterior_k
-        local_points = surface_points.generate(intersection_func, center_local, radius, k_value, n_points=n_points)
-    else:  # Spherical cornea
-        local_points = surface_points.generate(intersection_func, center_local, radius, n_points=n_points)
-
-    # Transform all points to world coordinates
-    if len(local_points) > 0:
-        # Convert to homogeneous coordinates (add w=1)
-        local_homogeneous = np.column_stack([local_points, np.ones(len(local_points))])
-        # Transform to world coordinates
-        world_homogeneous = (eye.cornea_trans @ local_homogeneous.T).T
-        # Return only x,y,z coordinates
-        return world_homogeneous[:, :3]
-    return local_points
+    local_points = surface_points.generate(surface, n_points=n_points)
+    local_homogeneous = np.column_stack([local_points, np.ones(len(local_points))])
+    return (eye.cornea_trans @ local_homogeneous.T).T[:, :3]
 
 
 def get_transformed_corneal_landmarks(eye: "Eye") -> dict[str, Position3D]:

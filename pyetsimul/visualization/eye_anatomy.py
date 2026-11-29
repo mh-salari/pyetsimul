@@ -13,9 +13,7 @@ if TYPE_CHECKING:
 import numpy as np
 
 from ..core import Eye
-from ..core.cornea import ConicCornea, SphericalCornea
 from ..core.rotation_center import EyeballCenter
-from ..geometry.intersections import intersect_ray_conic, intersect_ray_sphere
 from ..types import Direction3D, Position3D
 from ..utils.eye_surface_points import generate_corneal_surface_points, get_transformed_corneal_landmarks
 from ..utils.eyelid_surface_points import generate_eyelid_opening_edge_local, transform_eyelid_points_to_world
@@ -98,18 +96,8 @@ def plot_eye_anatomy(eye: Eye, ax: "Axes | None" = None) -> "Axes":
     # Eye sphere parameters
     main_eye_radius = eye.model.axial_length / 2
 
-    # Generate corneal surface points using proper transformation handling
-    # Choose intersection function based on cornea type. A toric cornea is drawn as the conic it is built
-    # on; the difference between its two meridians is too small to show at this scale.
-    if isinstance(eye.cornea, ConicCornea):
-        intersection_func = intersect_ray_conic
-    elif isinstance(eye.cornea, SphericalCornea):
-        intersection_func = intersect_ray_sphere
-    else:
-        raise TypeError(f"Unknown cornea type: {eye.cornea.cornea_type}")
-
-    anterior_points = generate_corneal_surface_points(eye, intersection_func, "anterior", n_points=50)
-    posterior_points = generate_corneal_surface_points(eye, intersection_func, "posterior", n_points=50)
+    anterior_points = generate_corneal_surface_points(eye, "anterior", n_points=50)
+    posterior_points = generate_corneal_surface_points(eye, "posterior", n_points=50)
 
     # Get transformed corneal landmarks
     corneal_landmarks = get_transformed_corneal_landmarks(eye)

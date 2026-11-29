@@ -41,6 +41,26 @@ def test_ray_from_outside_meets_the_near_side_of_a_sphere() -> None:
     npt.assert_allclose(points[0], CENTER + np.array([0.0, 0.0, -RADIUS]), atol=1e-12)
 
 
+@pytest.mark.parametrize(
+    ("origin", "direction", "radius", "expected"),
+    [
+        ([0.0, 0.0, -2.0], [0.0, 0.0, 1.0], 1.0, [0.0, 0.0, -1.0]),  # the near side, from outside
+        ([0.0, 0.0, -0.5], [0.0, 0.0, 1.0], 1.0, [0.0, 0.0, 1.0]),  # the far side, from inside
+        ([0.0, 1.0, -2.0], [0.0, 0.0, 1.0], 1.0, [0.0, 1.0, 0.0]),  # a ray that only touches the sphere
+        ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 2.0, [2.0, 0.0, 0.0]),  # from the centre
+        ([0.0, 0.0, -3.0], [0.0, 0.0, 2.0], 1.0, [0.0, 0.0, -1.0]),  # a direction of length 2
+    ],
+)
+def test_crossings_of_a_sphere_equal_the_matlab_values(
+    origin: list[float], direction: list[float], radius: float, expected: list[float]
+) -> None:
+    """A ray meets a sphere at the origin where et_simul computes the crossing."""
+    points, meets = SphereSurface(np.zeros(3), radius).intersect(np.array([origin]), np.array([direction]))
+    assert meets[0]
+    # MATLAB reference values
+    npt.assert_allclose(points[0], expected, rtol=1e-14, atol=1e-15)
+
+
 def test_ray_from_inside_meets_the_sphere_in_front_of_it() -> None:
     """A ray that starts at the centre of a sphere meets it one radius along its direction."""
     d = directions()

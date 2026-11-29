@@ -212,14 +212,14 @@ class Cornea(ABC):
         The ray and the result are in the cornea's own frame. For a ray that does not meet the surface, the
         ``intersects`` field of the result is False.
         """
-        return _first_crossing(self._anterior_surface(), ray)
+        return _first_crossing(self.anterior_surface(), ray)
 
     def normal_at(self, point: Point3D) -> Direction3D:
         """Unit normal of the anterior surface at a point on it, pointing to the front of the eye.
 
         The point and the normal are in the cornea's own frame.
         """
-        return _normal_at(self._anterior_surface(), point)
+        return _normal_at(self.anterior_surface(), point)
 
     def intersect_posterior(self, ray: Ray) -> IntersectionResult:
         """Find where a ray first meets the posterior surface, at or in front of its origin.
@@ -227,14 +227,14 @@ class Cornea(ABC):
         The ray and the result are in the cornea's own frame. For a ray that does not meet the surface, the
         ``intersects`` field of the result is False.
         """
-        return _first_crossing(self._posterior_surface(), ray)
+        return _first_crossing(self.posterior_surface(), ray)
 
     def normal_at_posterior(self, point: Point3D) -> Direction3D:
         """Unit normal of the posterior surface at a point on it, pointing to the front of the eye.
 
         The point and the normal are in the cornea's own frame.
         """
-        return _normal_at(self._posterior_surface(), point)
+        return _normal_at(self.posterior_surface(), point)
 
     @abstractmethod
     def _anterior_conic_k(self) -> float:
@@ -334,11 +334,11 @@ class Cornea(ABC):
     # ---------------------------------------------------------------------------
 
     @abstractmethod
-    def _anterior_surface(self) -> Surface:
+    def anterior_surface(self) -> Surface:
         """The anterior surface of the cornea, in the cornea's own frame."""
 
     @abstractmethod
-    def _posterior_surface(self) -> Surface:
+    def posterior_surface(self) -> Surface:
         """The posterior surface of the cornea, in the cornea's own frame."""
 
     def _tear_surface(self) -> Surface:
@@ -346,7 +346,7 @@ class Cornea(ABC):
 
         It has the shape of the anterior surface and lies in front of it by the thickness of the tear film.
         """
-        anterior = self._anterior_surface()
+        anterior = self.anterior_surface()
         return replace(anterior, center=anterior.center - np.array([0.0, 0.0, self.tear_film_thickness]))
 
     def _outer_surface(self) -> Surface:
@@ -354,7 +354,7 @@ class Cornea(ABC):
 
         It is the front surface of the tear film when the cornea has one, and the anterior surface otherwise.
         """
-        return self._tear_surface() if self.use_tear_film else self._anterior_surface()
+        return self._tear_surface() if self.use_tear_film else self.anterior_surface()
 
     def _refracting_surfaces(
         self, n_outside: float, n_cornea: float, n_aqueous: float
@@ -366,10 +366,10 @@ class Cornea(ABC):
         tear film, the front surface of the tear film. The pupil then lies in the aqueous humor. Without the
         posterior surface the anterior surface is the only one, and the pupil lies in the corneal medium.
         """
-        anterior = self._anterior_surface()
+        anterior = self.anterior_surface()
         if not self.use_posterior_surface:
             return [(anterior, n_outside)], n_cornea
-        posterior = self._posterior_surface()
+        posterior = self.posterior_surface()
         if not self.use_tear_film:
             return [(posterior, n_cornea), (anterior, n_outside)], n_aqueous
         return [
@@ -801,11 +801,11 @@ class SphericalCornea(Cornea):
             "cornea_center_to_rotation_center": self._cornea_center_to_rotation_center_default,
         }
 
-    def _anterior_surface(self) -> SphereSurface:
+    def anterior_surface(self) -> SphereSurface:
         """The anterior sphere, in the cornea's own frame."""
         return SphereSurface(np.array([self.center.x, self.center.y, self.center.z]), self.anterior_radius)
 
-    def _posterior_surface(self) -> SphereSurface:
+    def posterior_surface(self) -> SphereSurface:
         """The posterior sphere, in the cornea's own frame."""
         center = self.get_posterior_center()
         return SphereSurface(np.array([center.x, center.y, center.z]), self.posterior_radius)
@@ -818,7 +818,7 @@ class SphericalCornea(Cornea):
             stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
             return refraction_batch.find_refraction_stack_batch(camera, objects, stack, n_start)
         return refraction_batch.find_refraction_sphere_batch(
-            camera, objects, self._anterior_surface(), n_outside, n_cornea
+            camera, objects, self.anterior_surface(), n_outside, n_cornea
         )
 
 
@@ -1029,7 +1029,7 @@ class ConicCornea(Cornea):
         """
         return 1.0, 1.0, 0.0
 
-    def _anterior_surface(self) -> ConicSurface:
+    def anterior_surface(self) -> ConicSurface:
         """The anterior conic, in the cornea's own frame. It is toric when the cornea is."""
         return ConicSurface(
             np.array([self.center.x, self.center.y, self.center.z]),
@@ -1038,7 +1038,7 @@ class ConicCornea(Cornea):
             *self._anterior_lateral_coeffs(),
         )
 
-    def _posterior_surface(self) -> ConicSurface:
+    def posterior_surface(self) -> ConicSurface:
         """The posterior conic, in the cornea's own frame."""
         center = self.get_posterior_center()
         return ConicSurface(np.array([center.x, center.y, center.z]), self.posterior_radius, self.posterior_k)
@@ -1051,7 +1051,7 @@ class ConicCornea(Cornea):
             stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
             return refraction_batch.find_refraction_stack_batch(camera, objects, stack, n_start)
         return refraction_batch.find_refraction_conic_batch(
-            camera, objects, self._anterior_surface(), n_outside, n_cornea
+            camera, objects, self.anterior_surface(), n_outside, n_cornea
         )
 
 
