@@ -114,11 +114,10 @@ class Cornea(ABC):
     # set it False for a single-surface cornea.
     use_posterior_surface: bool = True
 
-    # When True, a thin tear film is modeled as a third refracting surface in front of the anterior cornea
-    # (air -> tears -> cornea): the anterior shape shifted forward by ``tear_film_thickness`` mm, with
-    # ``tear_refractive_index`` between air and the cornea. Requires use_posterior_surface. It lowers the
-    # anterior surface's outside index from the cornea to the tears, reducing the corneal magnification of
-    # the pupil.
+    # When True, a thin tear film lies in front of the anterior cornea as a third refracting surface
+    # (air -> tears -> cornea). It has the shape of the anterior surface, lies ``tear_film_thickness`` mm in
+    # front of it, and has the index ``tear_refractive_index``. Requires use_posterior_surface. The glint is
+    # then the reflection off the tear surface.
     use_tear_film: bool = False
     tear_film_thickness: float = CorneaDefaults.TEAR_FILM_THICKNESS
     tear_refractive_index: float = CorneaDefaults.TEAR_REFRACTIVE_INDEX
@@ -137,9 +136,18 @@ class Cornea(ABC):
     _rotation_matrix: np.ndarray | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self, center_init: Position3D | None) -> None:
-        """Initialize cornea center if provided."""
+        """Take the center if one is given, and check the tear film setting.
+
+        Raises:
+            ValueError: If a tear film is requested without the posterior surface.
+
+        """
         if center_init is not None:
             self._center = center_init
+        if self.use_tear_film and not self.use_posterior_surface:
+            raise ValueError(
+                "The tear film is modeled only with the posterior surface: set use_posterior_surface=True."
+            )
 
     @property
     def center(self) -> Position3D:
@@ -547,17 +555,14 @@ class SphericalCornea(Cornea):
     _limbus_diameter_default: float = CorneaDefaults.LIMBUS_DIAMETER
 
     def __post_init__(self, center_init: Position3D | None) -> None:
-        """Initialize spherical cornea; a tear film is rejected because this model has none.
+        """Initialize spherical cornea and check that the limbus fits on it.
 
         Raises:
-            ValueError: If a tear film is requested, or the sphere is narrower than the limbus diameter.
+            ValueError: If a tear film is requested without the posterior surface, or the sphere is narrower than
+                the limbus diameter.
 
         """
         super().__post_init__(center_init)
-        if self.use_tear_film:
-            raise ValueError(
-                "SphericalCornea does not model a tear film. Use a ConicCornea with use_posterior_surface=True."
-            )
         self.get_corneal_depth()  # a limbus that does not fit on the sphere raises here rather than on first use
 
     @property
@@ -899,7 +904,7 @@ class ConicCornea(Cornea):
         }
 
     def __post_init__(self, center_init: Position3D | None) -> None:
-        """Initialize conic cornea with validation of the tear film setting, the k parameters and the limbus.
+        """Initialize conic cornea with validation of the k parameters and the limbus.
 
         Raises:
             ValueError: If a tear film is requested without the posterior surface, or the anterior surface is
@@ -907,10 +912,6 @@ class ConicCornea(Cornea):
 
         """
         super().__post_init__(center_init)
-        if self.use_tear_film and not self.use_posterior_surface:
-            raise ValueError(
-                "The tear film is modeled only with the posterior surface: set use_posterior_surface=True."
-            )
         # Validate k parameter ranges for both surfaces
         if self.anterior_k < -1:
             warning(f"anterior_k = {self.anterior_k} < -1 may represent unusual corneal geometry")

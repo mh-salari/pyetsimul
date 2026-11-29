@@ -243,6 +243,10 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   Before, two properties of the eye had the British spelling, `rotation_centre` and `rotation_centre_depth_mm`. Now
   they are `rotation_center` and `rotation_center_depth_mm`, like the other names in the package.
 
+- **Added: a spherical cornea can have a tear film.**
+  Before, `SphericalCornea(use_tear_film=True)` raised an error, and only the conic and the toric cornea had a tear
+  film. Now every cornea takes the tear film settings. A tear film still needs the posterior surface.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
