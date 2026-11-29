@@ -27,6 +27,9 @@ from .surfaces import ConicSurface, SphereSurface, Surface, unit_rows
 _SurfaceStack = list[tuple[Surface, float]]
 
 _FD = 1e-7  # finite-difference step for the Newton Jacobians
+_LAUNCH_ITERATIONS = 40  # most Newton steps in the search for the direction in which a ray leaves an object
+_LAUNCH_CONVERGED_MISS = 1e-9  # the search stops for a ray that passes the camera closer than this, in mm
+_LAUNCH_ACCEPTED_MISS = 1e-6  # a ray that passes the camera farther than this, in mm, is not a solution
 
 
 def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -139,20 +142,19 @@ def trace_path(
 # ---------------------------------------------------------------------------
 
 
-def _solve_launch(
-    camera: np.ndarray,
-    objects: np.ndarray,
-    stack: _SurfaceStack,
-    n_start: float,
-    iters: int = 40,
-    tol: float = 1e-9,
+def find_refraction_stack_batch(
+    camera: np.ndarray, objects: np.ndarray, stack: _SurfaceStack, n_start: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Find, for every object, the launch direction whose refracted ray reaches the camera.
+    """Exit points on the outermost surface of a stack of refracting surfaces, for ``(N, 3)`` object points.
 
-    A multi-surface refraction has no closed-form refraction point, so the launch direction is searched.
-    It is parameterised by a 2D offset in the plane around the straight object->camera line (basis perp_a,
-    perp_b); damped Newton with a finite-difference Jacobian drives the exit ray's perpendicular miss to
-    the camera to zero. Returns (exit points on the last surface, valid); unconverged rows hold NaN.
+    ``stack`` lists the surfaces from the object side outward, each with the refractive index of the medium in
+    front of it. ``n_start`` is the index of the medium the objects lie in.
+
+    Refraction at more than one surface has no formula for the exit point, so the direction in which a ray
+    leaves each object is searched. It is given by a 2D offset in the plane around the straight line from the
+    object to the camera. A Newton search with a finite-difference Jacobian moves the offset until the ray
+    that leaves the last surface passes through the camera. Returns the exit points, and an array that is True
+    where the search found one. The other rows hold NaN.
     """
     n = objects.shape[0]
     path = list(starmap(Refraction, stack))
@@ -181,9 +183,9 @@ def _solve_launch(
 
     offset = np.zeros((n, 2))
     active = np.ones(n, dtype=bool)
-    for _ in range(iters):
+    for _ in range(_LAUNCH_ITERATIONS):
         r, _ok = residual(offset)
-        done = np.linalg.norm(r, axis=-1) < tol
+        done = np.linalg.norm(r, axis=-1) < _LAUNCH_CONVERGED_MISS
         active &= ~done
         if not active.any():
             break
@@ -207,20 +209,9 @@ def _solve_launch(
 
     ep, _edir, ok = trace(offset)
     r, _ = residual(offset)
-    valid = ok & (np.linalg.norm(r, axis=-1) < 1e-6)
+    valid = ok & (np.linalg.norm(r, axis=-1) < _LAUNCH_ACCEPTED_MISS)
     ep = np.where(valid[:, None], ep, np.nan)
     return ep, valid
-
-
-def find_refraction_stack_batch(
-    camera: np.ndarray, objects: np.ndarray, stack: _SurfaceStack, n_start: float
-) -> tuple[np.ndarray, np.ndarray]:
-    """Exit points on the outermost surface of a stack of refracting surfaces, for ``(N, 3)`` object points.
-
-    ``stack`` lists the surfaces from the object side outward, each with the refractive index of the medium in
-    front of it; ``n_start`` is the index of the medium the objects lie in.
-    """
-    return _solve_launch(camera, objects, stack, n_start)
 
 
 def refract_rays_inward(
