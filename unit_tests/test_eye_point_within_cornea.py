@@ -82,7 +82,9 @@ def test_custom_eye() -> None:
     # Case 5: Custom eye with different cornea radius
     r_cornea_custom = 9
     # Create custom cornea with different radius (center=None for auto-positioning)
-    custom_cornea = SphericalCornea(anterior_radius=r_cornea_custom, placement_convention="center", scale_with_radius=True)
+    custom_cornea = SphericalCornea(
+        anterior_radius=r_cornea_custom, placement_convention="center", scale_with_radius=True
+    )
     e5 = Eye(model=EyeModel(cornea=custom_cornea))
     p5 = e5.cornea.get_apex_position()
     expected_p5 = Position3D(0.0, 0.0, -13.906015)
