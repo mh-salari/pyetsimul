@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 # Model fields that define a part of the eye. set_model builds the part again when one of them changes.
 # The optical axis in eye-local coordinates: it runs along the negative z-axis.
 _OPTICAL_AXIS_LOCAL = np.array([0.0, 0.0, -1.0])
+EYE_SIDES = ("right", "left")
 _CORNEA_MODEL_FIELDS = frozenset({
     "cornea",
     "axial_length",
@@ -78,7 +79,8 @@ class Eye:
     model: str | EyeModel = field(default_factory=EyeModel)
     # "left" or "right": identity, not a model property. The fovea is temporal in both eyes, so the
     # horizontal kappa flips sign between them and the pupil-decentration coefficients are mirrored;
-    # which_eye applies both signs to the model's unsigned magnitudes.
+    # which_eye applies both signs to the model's unsigned magnitudes. It is fixed once the eye is built, because
+    # the cornea, the pupil and the fovea are built for that side.
     which_eye: str = "right"
     # Whether an eye that looks at a target turns to it again when it is placed, its rest orientation is set
     # or its model is changed. Off, such a call returns the eye to its rest pose and clears the target.
@@ -125,6 +127,9 @@ class Eye:
         eyes built from one model never mutate each other's geometry. Pupil size is scaled by the corneal
         scaling factor.
         """
+        if self.which_eye not in EYE_SIDES:
+            raise ValueError(f"which_eye must be one of {EYE_SIDES}, got {self.which_eye!r}.")
+
         # Resolve a registered model name (case-insensitive) to its EyeModel.
         if isinstance(self.model, str):
             self.model = get_eye_model(self.model)
@@ -143,6 +148,20 @@ class Eye:
         self._build_off_axis_pupil()
         self._build_decentration_config()
         self._update_pupil_position()
+
+    def __setattr__(self, name: str, value: object) -> None:
+        """Set an attribute; ``which_eye`` can be set only once, when the eye is built.
+
+        Raises:
+            AttributeError: If ``which_eye`` is set on an eye that already has a side.
+
+        """
+        if name == "which_eye" and "which_eye" in self.__dict__:
+            raise AttributeError(
+                "which_eye is fixed when the eye is built. For the other side, build a new eye: "
+                "Eye(model=eye.model, which_eye=...)."
+            )
+        super().__setattr__(name, value)
 
     # ---------------------------------------------------------------------------
     # Parts built from the eye model

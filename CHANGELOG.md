@@ -138,6 +138,12 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   Because the default pupil is 6 mm wide in the simulator, we changed the default position to the one that Yang,
   Thompson & Burns (2002) measured in 130 eyes at a pupil diameter of 6.37 mm.
 
+- **Changed: the side of an eye cannot be changed after the eye is built.**
+  Before, `eye.which_eye = "left"` was accepted on a built eye, but its cornea, pupil and fovea stayed those of the
+  other side. Now it raises `AttributeError`. For the other side, build a new eye with
+  `Eye(model=eye.model, which_eye="left")`. A side other than `"right"` or `"left"` raises `ValueError` when the eye
+  is built.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
