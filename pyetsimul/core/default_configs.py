@@ -12,13 +12,19 @@ from pyetsimul.log import info
 class EyeAnatomyDefaults:
     """Anatomical parameters based on Böhme et al. 2008, Boff & Lincoln 1988."""
 
+    # From et_simul's eye_make.m (Böhme et al., 2008). Niknahad et al. (2025) measured 24.11 mm (SD 1.47 mm) in
+    # 1075 eyes.
     AXIAL_LENGTH: float = 24.75  # mm
     PUPIL_RADIUS: float = 3.0  # mm
     N_AQUEOUS_HUMOR: float = 1.336
     # Anterior corneal apex to pupil plane; value from et_simul's eye_make.m (Böhme et al. 2008)
     ANTERIOR_CHAMBER_DEPTH: float = 3.54  # mm
-    FOVEA_ALPHA_DEG: float = 6.0  # deg
-    FOVEA_BETA_DEG: float = 2.0  # deg
+    # Angles between the visual and the optical axis, from et_simul's eye_look_at.m (Böhme et al., 2008): the
+    # visual axis is nasal of and above the optical axis. They put the glint of a fixated light where it was
+    # measured from the centre of the limbus: 0.43 mm (SD 0.16 mm) nasal and 0.11 mm (SD 0.14 mm) superior in 130
+    # eyes (Yang, Thompson & Burns, 2002), and 0.58 mm (SD 0.20 mm) nasal in 50 eyes (Pande & Hillman, 1993).
+    FOVEA_ALPHA_DEG: float = 6.0  # deg, horizontal
+    FOVEA_BETA_DEG: float = 2.0  # deg, vertical
     EYELID_OPENNESS: float = 1.0
 
 
