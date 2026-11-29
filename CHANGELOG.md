@@ -281,6 +281,10 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
 - **Removed: `Pupil.get_center_world_coords`.**
   The center of the pupil in world coordinates is `eye.pupil_center_in_world`.
 
+- **Fixed: `pprint` of a realistic pupil raised an error.**
+  Before, `RealisticPupil.pprint()` raised `AttributeError`, because it printed `base_radius`, which 6.0.0 removed.
+  Now it prints the table. A random seed of 0 is printed as 0 and not as "Random".
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

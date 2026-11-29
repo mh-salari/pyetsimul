@@ -106,6 +106,10 @@ class Pupil(ABC):
         x_radius, y_radius = self.radii
         return f"{self.__class__.__name__}(pos=({pos.x:.1f}, {pos.y:.1f}, {pos.z:.1f})mm, r=({x_radius:.1f}, {y_radius:.1f})mm)"
 
+    def _shape_rows(self) -> list[list[str]]:  # noqa: PLR6301
+        """Rows of the parameter table for the settings that only this kind of pupil has."""
+        return []
+
     def pprint(self) -> None:
         """Print detailed pupil parameters in a formatted table."""
         pos = self.pos_pupil
@@ -120,13 +124,7 @@ class Pupil(ABC):
             ["Boundary points", str(self.n)],
             ["Noncircularity", f"{self.noncircularity:.6f}"],
         ]
-
-        # Add RealisticPupil-specific parameters
-        if isinstance(self, RealisticPupil):
-            data.extend([
-                ["Base radius (mm)", f"{self.params.base_radius:.3f}"],
-                ["Random seed", str(self.params.random_seed) if self.params.random_seed else "Random"],
-            ])
+        data.extend(self._shape_rows())
 
         headers = ["Parameter", "Value"]
         info(f"{self.__class__.__name__} Parameters:")
@@ -473,6 +471,11 @@ class RealisticPupil(Pupil):
     def diameter(self) -> float:
         """The pupil diameter in mm, twice the mean radius."""
         return self._radius * 2
+
+    def _shape_rows(self) -> list[list[str]]:
+        """The seed of the shape signature, or "Random" for a pupil without one."""
+        seed = self.params.random_seed
+        return [["Random seed", "Random" if seed is None else str(seed)]]
 
     @property
     def noncircularity(self) -> float:
