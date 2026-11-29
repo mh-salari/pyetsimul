@@ -109,6 +109,8 @@ class Cornea(ABC):
         thickness: Central thickness in mm.
         limbus_diameter: Diameter of the limbus in mm.
         refractive_index: Refractive index of the cornea.
+        anterior_k: Conic constant of the anterior surface. It is 0 for a sphere.
+        posterior_k: Conic constant of the posterior surface. It is 0 for a sphere.
     """
 
     center_init: InitVar[Position3D | None] = None
@@ -157,7 +159,7 @@ class Cornea(ABC):
                 "The tear film is modeled only with the posterior surface: set use_posterior_surface=True."
             )
         # A limbus that does not fit on the anterior surface raises here rather than on first use.
-        _limbus_depth(self.anterior_radius, self._anterior_conic_k(), self.limbus_diameter)
+        _limbus_depth(self.anterior_radius, self.anterior_k, self.limbus_diameter)
 
     @property
     def center(self) -> Position3D:
@@ -239,10 +241,6 @@ class Cornea(ABC):
         if self._center is None:
             self.center = self.calculate_center_position(axial_length)
 
-    @abstractmethod
-    def _anterior_conic_k(self) -> float:
-        """Conic constant of the anterior surface, or of the conic it is built on; 0 for a sphere."""
-
     # ---------------------------------------------------------------------------
     # The cornea's own frame: its axis on the eye-local z-axis, as every surface solver assumes
     # ---------------------------------------------------------------------------
@@ -264,7 +262,7 @@ class Cornea(ABC):
             # The deepest meridian of the ring is the one the normal leans away from; the plane must meet the
             # surface there.
             deepest_phi = np.array([np.arctan2(-normal[1], -normal[0])])
-            _limbus_ring_radius(self.anterior_radius, self._anterior_conic_k(), depth_on_axis, normal, deepest_phi)
+            _limbus_ring_radius(self.anterior_radius, self.anterior_k, depth_on_axis, normal, deepest_phi)
         except ValueError:
             self._rotation_matrix = previous
             raise
@@ -393,7 +391,7 @@ class Cornea(ABC):
             ValueError: If the anterior surface is never as wide as the limbus diameter.
 
         """
-        return _limbus_depth(self.anterior_radius, self._anterior_conic_k(), self.limbus_diameter)
+        return _limbus_depth(self.anterior_radius, self.anterior_k, self.limbus_diameter)
 
     def diameter_at_depth(self, depth: float) -> float:
         """Diameter of the anterior surface ``depth`` mm behind the apex, in mm.
@@ -406,7 +404,7 @@ class Cornea(ABC):
             ValueError: If the depth is not between the apex and the widest point of the surface.
 
         """
-        return _anterior_diameter_at_depth(self.anterior_radius, self._anterior_conic_k(), depth)
+        return _anterior_diameter_at_depth(self.anterior_radius, self.anterior_k, depth)
 
     def _limbus_plane(self) -> tuple[np.ndarray, np.ndarray]:
         """The plane of the limbus, given by its center and the direction it faces.
@@ -440,7 +438,7 @@ class Cornea(ABC):
         """
         depth_on_axis, normal = self._limbus_plane_in_own_frame()
         return _limbus_ring_radius(
-            self.anterior_radius, self._anterior_conic_k(), depth_on_axis, normal, np.asarray(phi, float)
+            self.anterior_radius, self.anterior_k, depth_on_axis, normal, np.asarray(phi, float)
         )
 
     def points_within_cornea(self, points: np.ndarray) -> np.ndarray:
@@ -717,8 +715,14 @@ class SphericalCornea(Cornea):
             return 1.0
         return self.anterior_radius / self._r_cornea_default
 
-    def _anterior_conic_k(self) -> float:  # noqa: PLR6301
+    @property
+    def anterior_k(self) -> float:
         """Conic constant of the anterior sphere, 0."""
+        return 0.0
+
+    @property
+    def posterior_k(self) -> float:
+        """Conic constant of the posterior sphere, 0."""
         return 0.0
 
     def anterior_surface(self) -> SphereSurface:
@@ -806,10 +810,6 @@ class ConicCornea(Cornea):
         # Mathematical apex position: z = -R/(1+k) from center
         apex_z = -self.anterior_radius / (1 + self.anterior_k)
         return Position3D(self.center.x, self.center.y, self.center.z + apex_z)
-
-    def _anterior_conic_k(self) -> float:
-        """Conic constant of the anterior surface, or of the conic a toric surface is built on."""
-        return self.anterior_k
 
     @property
     def scale_factor(self) -> float:

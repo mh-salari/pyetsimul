@@ -80,8 +80,7 @@ def compute_glint_diameter(
     # through the cornea center.
     local = np.linalg.solve(np.asarray(cornea_transform, dtype=float), np.array([cr_pos.x, cr_pos.y, cr_pos.z, 1.0]))
     axis_distance_squared = (local[0] - cornea.center.x) ** 2 + (local[1] - cornea.center.y) ** 2
-    conic_constant = 0.0 if cornea.cornea_type == "spherical" else cornea.anterior_k
-    radius = _mean_local_radius(axis_distance_squared, cornea.anterior_radius, conic_constant)
+    radius = _mean_local_radius(axis_distance_squared, cornea.anterior_radius, cornea.anterior_k)
 
     light_distance = light_pos.distance_to(cr_pos)
     camera_distance = camera_pos.distance_to(cr_pos)

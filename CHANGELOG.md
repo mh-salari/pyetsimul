@@ -308,6 +308,10 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   Read `config.gaze_target` for the gaze target. For the targets of a variation, call
   `list(variation.generate_values())`.
 
+- **Added: a spherical cornea has `anterior_k` and `posterior_k`.**
+  Both are 0 and cannot be set, because a sphere is a conic with a conic constant of 0. Code that works with any
+  cornea can read `cornea.anterior_k` without asking which kind of cornea it is.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

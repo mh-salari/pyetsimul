@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from pyetsimul.core import Camera, ConicCornea, Eye, Light
+from pyetsimul.core import Camera, Eye, Light
 
 from ..optics.reflections import find_corneal_reflection
 from ..types import Position3D
@@ -112,7 +112,7 @@ def _anterior_cap_world(eye: Eye) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     conic it is built on; the difference between its two meridians is too small to show at this scale.
     """
     radius = eye.cornea.anterior_radius
-    k = eye.cornea.anterior_k if isinstance(eye.cornea, ConicCornea) else 0.0
+    k = eye.cornea.anterior_k
     apex = eye.cornea.apex_position
 
     phi = np.linspace(0.0, 2.0 * np.pi, CORNEA_SURFACE_STEPS)

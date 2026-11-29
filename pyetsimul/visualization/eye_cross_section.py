@@ -97,7 +97,7 @@ def plot_eye_cross_section(
 
     cornea = eye.cornea
     radius = cornea.anterior_radius
-    k = getattr(cornea, "anterior_k", None) or 0.0
+    k = cornea.anterior_k
     apex_z = cornea.apex_position.z
     axial = eye.model.axial_length
 
@@ -132,7 +132,7 @@ def plot_eye_cross_section(
     r = np.linspace(-limbus_nasal, limbus_temporal, 220)
     ax.plot(*_turn(_conic_sag(r, radius, k), r, tilt, radius), color=color["cornea"], lw=2.0)
     if cornea.use_posterior_surface:  # back of the cornea (two-surface models only)
-        pr, pk = cornea.posterior_radius, getattr(cornea, "posterior_k", 0.0) or 0.0
+        pr, pk = cornea.posterior_radius, cornea.posterior_k
         pa = depth(cornea.posterior_center.z - pr / (1 + pk))
         rp = np.linspace(-limbus_r * 0.85, limbus_r * 0.85, 200)
         ax.plot(*_turn(pa + _conic_sag(rp, pr, pk), rp, tilt, radius), color=color["posterior_cornea"], lw=1.2, ls=":")
@@ -144,7 +144,7 @@ def plot_eye_cross_section(
             color=color["posterior_cornea"],
             arrowprops={"arrowstyle": "-", "color": color["posterior_cornea"], "lw": 0.6},
         )
-    if getattr(cornea, "use_tear_film", False):  # thin film on the front (thickness exaggerated to be visible)
+    if cornea.use_tear_film:  # thin film on the front (thickness exaggerated to be visible)
         ax.plot(*_turn(_conic_sag(r, radius, k) - 0.18, r, tilt, radius), color=color["tear_film"], lw=1.0)
         ax.annotate(
             "tear film",
