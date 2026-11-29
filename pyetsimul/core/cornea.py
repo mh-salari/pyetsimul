@@ -451,10 +451,6 @@ class Cornea(ABC):
         center, normal = self._limbus_plane()
         return (np.asarray(points, dtype=float) - center) @ normal < 0
 
-    def point_within_cornea(self, p: Position3D) -> bool:
-        """Whether an eye-local point lies in front of the limbus plane."""
-        return bool(self.points_within_cornea(np.array([[p.x, p.y, p.z]]))[0])
-
     def find_reflection(
         self, light_pos: Position3D, camera_pos: Position3D, eye_transform: TransformationMatrix
     ) -> Point3D | None:

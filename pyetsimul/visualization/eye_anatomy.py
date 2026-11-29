@@ -131,7 +131,7 @@ def plot_eye_anatomy(eye: Eye, ax: "Axes | None" = None) -> "Axes":
 
     # Mask out the globe in front of the limbus plane, where the cornea is
     globe_points = np.column_stack([x_eye_world.ravel(), y_eye_world.ravel(), z_eye_world.ravel()])
-    mask = ~eye.point_within_cornea_batch(globe_points).reshape(x_eye_world.shape)
+    mask = ~eye.points_within_cornea(globe_points).reshape(x_eye_world.shape)
 
     x_eye_world[~mask] = np.nan
     y_eye_world[~mask] = np.nan

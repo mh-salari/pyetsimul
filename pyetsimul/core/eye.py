@@ -873,23 +873,8 @@ class Eye:
     # ---------------------------------------------------------------------------
 
     def point_within_cornea(self, p: Position3D) -> bool:
-        """Check if a point lies within the corneal boundaries.
-
-        Transforms point to eye coordinates and validates against corneal geometry.
-
-        Args:
-            p: Point to test
-
-        Returns:
-            True if point lies within cornea boundaries
-
-        """
-        # Transform point to local eye coordinates
-        p_homogeneous = np.array(p)
-        p_local_homogeneous = np.linalg.solve(self.trans, p_homogeneous)
-        p_local = Position3D.from_array(p_local_homogeneous[:3])
-
-        return self.cornea.point_within_cornea(p_local)
+        """Whether a world point lies within the corneal boundary."""
+        return bool(self.points_within_cornea(np.array([[p.x, p.y, p.z]]))[0])
 
     def point_within_eyelid(self, p: Position3D) -> bool:
         """Check if a point lies on eyelid skin (not the opening).
@@ -921,13 +906,9 @@ class Eye:
 
     def point_on_visible_cornea(self, p: Position3D) -> bool:
         """True if point lies within cornea and is not occluded by eyelid."""
-        if not self.point_within_cornea(p):
-            return False
-        if self.eyelid is None:
-            return True
-        return not self.point_within_eyelid(p)
+        return bool(self.points_on_visible_cornea(np.array([[p.x, p.y, p.z]]))[0])
 
-    def point_within_cornea_batch(self, points: np.ndarray) -> np.ndarray:
+    def points_within_cornea(self, points: np.ndarray) -> np.ndarray:
         """Whether each of ``(N, 3)`` world points lies within the corneal boundary; returns an ``(N,)`` mask.
 
         Carries every point into eye coordinates at once; the cornea checks each depth along its own axis.
@@ -937,9 +918,9 @@ class Eye:
         local = (np.column_stack([points, np.ones(len(points))]) @ inv.T)[:, :3]
         return self.cornea.points_within_cornea(local)
 
-    def point_on_visible_cornea_batch(self, points: np.ndarray) -> np.ndarray:
+    def points_on_visible_cornea(self, points: np.ndarray) -> np.ndarray:
         """Whether each of ``(N, 3)`` world points is within the cornea and not occluded by the eyelid."""
-        within = self.point_within_cornea_batch(points)
+        within = self.points_within_cornea(points)
         if self.eyelid is None:
             return within
         # Eyelid present (rare): check occlusion only for the within-cornea points.

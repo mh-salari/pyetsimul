@@ -36,7 +36,7 @@ def find_refracted_positions(eye: "Eye", viewpoint: Position3D, points: np.ndarr
     refracted, valid = eye.cornea.find_refraction_batch(
         viewpoint, points, N_AIR, eye.cornea.refractive_index, eye.trans, eye.model.n_aqueous_humor
     )
-    return refracted, valid & eye.point_on_visible_cornea_batch(refracted)
+    return refracted, valid & eye.points_on_visible_cornea(refracted)
 
 
 def get_pupil_image(

@@ -71,7 +71,7 @@ def apparent_pupil_rim(eye: Eye, camera: Camera) -> np.ndarray:
     refracted, valid = eye.cornea.find_refraction_batch(
         camera.position, boundary, 1.0, eye.cornea.refractive_index, eye.trans, eye.model.n_aqueous_humor
     )
-    keep = valid & eye.point_on_visible_cornea_batch(refracted)
+    keep = valid & eye.points_on_visible_cornea(refracted)
     return refracted[keep]
 
 

@@ -290,6 +290,14 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   it is `None`, like `pupil_center`. A gaze model that reads `measurement.pupil_data.boundary_points` now gets a list
   of `Point2D` from a stored dataset. Before, it got a 2×M array there and a list of `Point2D` from a camera.
 
+- **Changed: `eye.point_within_cornea_batch` is now `eye.points_within_cornea`, and `eye.point_on_visible_cornea_batch` is now `eye.points_on_visible_cornea`.**
+  The two methods that test many points at once are named like `cornea.points_within_cornea`. The methods for one
+  point, `eye.point_within_cornea(p)` and `eye.point_on_visible_cornea(p)`, keep their names.
+
+- **Removed: `Cornea.point_within_cornea`.**
+  For one eye-local point, call `cornea.points_within_cornea(np.array([[x, y, z]]))[0]`. For a world point,
+  `eye.point_within_cornea(p)` is unchanged.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
