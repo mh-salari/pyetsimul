@@ -4,7 +4,6 @@ Defines the Eye class, integrating cornea, pupil, fovea displacement, and gaze m
 """
 
 import copy
-import warnings
 from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING
 
@@ -17,7 +16,7 @@ from ..optics.pupil_imaging import (
     N_AIR,
     calculate_pupil_center_from_boundary,
     calculate_pupil_diameter_from_boundary,
-    find_refracted_positions,
+    get_pupil_image,
 )
 from ..types import Direction3D, Point2D, Position3D, PupilData, Ray, RotationMatrix, TransformationMatrix, Vector3D
 from .cornea import ConicCornea, Cornea, SphericalCornea
@@ -795,8 +794,8 @@ class Eye:
             ValueError: If the pupil does not project into the camera image with and without refraction.
 
         """
-        refracted, _ = self.get_pupil_in_camera_image(camera, use_refraction=True)
-        direct, _ = self.get_pupil_in_camera_image(camera, use_refraction=False)
+        refracted = get_pupil_image(self, camera, use_refraction=True).boundary_points
+        direct = get_pupil_image(self, camera, use_refraction=False).boundary_points
         if not refracted or not direct:
             raise ValueError("corneal_magnification: pupil did not project into the camera image.")
 
@@ -879,7 +878,7 @@ class Eye:
 
     def _pupil_centre_and_diameter(self, camera: "Camera", center_method: str) -> tuple[np.ndarray, float]:
         """The refracted pupil's ``center_method`` centre (px) and mean-axis ellipse diameter (px) in ``camera``."""
-        boundary, _ = self.get_pupil_in_camera_image(camera, use_refraction=True)
+        boundary = get_pupil_image(self, camera, use_refraction=True).boundary_points
         if not boundary:
             raise ValueError("solve_decentration_from_apparent: pupil did not project into the camera image.")
         centre = calculate_pupil_center_from_boundary(boundary, camera.camera_matrix.resolution, center_method)
@@ -1058,7 +1057,7 @@ class Eye:
     def _backproject_image_point(self, image_point: Point2D, camera: "Camera") -> tuple[float, float] | None:
         """Eye-local (x, y) on the pupil plane that a camera image point maps to, through the cornea.
 
-        Inverse of the corneal projection used by get_pupil_in_camera_image for a single point: the image
+        Inverse of the corneal projection used by get_pupil_image for a single point: the image
         point is unprojected to a 3D ray, refracted inward through the cornea, and intersected with the
         pupil plane. The ray is carried in eye-local coordinates, where the conic axis is aligned with the
         Z-axis, so the returned coordinates are directly usable as pupil-plane offsets.
@@ -1277,99 +1276,6 @@ class Eye:
 
         # Convert to degrees
         return angle_kappa_rad * 180.0 / np.pi
-
-    def get_pupil_in_camera_image(
-        self, camera: "Camera", use_refraction: bool = True, center_method: str = "ellipse"
-    ) -> tuple[list[Point2D] | None, Point2D | None]:
-        """Projects pupil boundary points to camera image coordinates.
-
-        Handles corneal refraction effects and camera projection.
-        Supports both refracted and direct projection modes.
-
-        Args:
-            camera: Camera object to project into
-            use_refraction: Whether to apply refraction effects (default True)
-            center_method: Method to use for pupil center detection (default "ellipse")
-                          Options: "ellipse", "convex_hull", "center_of_mass"
-
-        Returns:
-            Tuple of (pupil_boundary, pupil_center) where:
-            - pupil_boundary: list of Point2D boundary points, or None if no point is in the image
-            - pupil_center: Point2D object of pupil center, or None if invalid
-
-        """
-        # Get pupil boundary points in world coordinates
-        pupil_data = self.get_pupil()
-        pupil_world = pupil_data.boundary_points
-
-        if use_refraction:
-            # Refract the whole pupil boundary at once, and keep the points that land on the visible cornea.
-            objects = pupil_world[:3, :].T  # (N, 3) world pupil-boundary points
-            refracted_world, keep = find_refracted_positions(self, camera.position, objects)
-            refracted_points: list[Position3D] = [
-                Position3D(refracted_world[i, 0], refracted_world[i, 1], refracted_world[i, 2])
-                for i in np.nonzero(keep)[0]
-            ]
-
-            # Project refracted points to camera image coordinates
-            if refracted_points:
-                projection_result = camera.project(refracted_points)
-
-                # Convert valid boundary points to structured Point2D list
-                valid_pupil_points = []
-                for i in range(projection_result.image_points.shape[1]):
-                    if projection_result.valid_mask[i] and not np.any(np.isnan(projection_result.image_points[:, i])):
-                        point_2d = Point2D(
-                            x=float(projection_result.image_points[0, i]),
-                            y=float(projection_result.image_points[1, i]),
-                        )
-                        valid_pupil_points.append(point_2d)
-
-                pupil_boundary_points = valid_pupil_points or None
-
-                if not valid_pupil_points:
-                    warnings.warn(
-                        "No valid pupil points found in camera image (with refraction). Check camera-eye setup.",
-                        UserWarning,
-                        stacklevel=2,
-                    )
-            else:
-                warnings.warn(
-                    "No refracted pupil points could be computed. Check camera-eye setup.", UserWarning, stacklevel=2
-                )
-                pupil_boundary_points = None
-        else:
-            # Direct projection without refraction
-            projection_result = camera.project([
-                Position3D.from_array(pupil_world[:, i]) for i in range(pupil_world.shape[1])
-            ])
-
-            # Convert valid boundary points to structured Point2D list
-            valid_pupil_points = []
-            for i in range(projection_result.image_points.shape[1]):
-                if projection_result.valid_mask[i] and not np.any(np.isnan(projection_result.image_points[:, i])):
-                    point_2d = Point2D(
-                        x=float(projection_result.image_points[0, i]), y=float(projection_result.image_points[1, i])
-                    )
-                    valid_pupil_points.append(point_2d)
-
-            pupil_boundary_points = valid_pupil_points or None
-
-            if not valid_pupil_points:
-                warnings.warn(
-                    "No valid pupil points found in camera image (without refraction). Check camera-eye setup.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-
-        # Calculate pupil center using specified method
-        pupil_center = None
-        if pupil_boundary_points is not None:
-            pupil_center = calculate_pupil_center_from_boundary(
-                pupil_boundary_points, camera.camera_matrix.resolution, center_method
-            )
-
-        return pupil_boundary_points, pupil_center
 
     def __str__(self) -> str:
         """Basic string representation of the eye."""

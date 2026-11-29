@@ -9,11 +9,11 @@ from scipy.optimize import least_squares
 from scipy.spatial import ConvexHull
 from skimage.draw import polygon
 
-from ..core.camera import Camera
 from ..types.geometry import Point2D, Position3D
 from ..types.imaging import PupilData
 
 if TYPE_CHECKING:
+    from ..core.camera import Camera
     from ..core.eye import Eye
 
 N_AIR = 1.0  # refractive index of the air in front of the eye
@@ -38,25 +38,61 @@ def find_refracted_positions(eye: "Eye", viewpoint: Position3D, points: np.ndarr
     return refracted, valid & eye.point_on_visible_cornea_batch(refracted)
 
 
-def get_pupil_boundary_image(eye: "Eye", camera: Camera, use_refraction: bool = True) -> PupilData:
-    """Computes image of pupil boundary.
+def get_pupil_image(
+    eye: "Eye", camera: "Camera", use_refraction: bool = True, center_method: str = "ellipse"
+) -> PupilData:
+    """Find the pupil of an eye in the image of a camera, as its outline and its centre.
 
-    Projects pupil boundary to camera image with corneal refraction.
-    Accounts for camera error and visibility constraints.
+    The points of the pupil outline are refracted at the cornea and projected into the image. A point is kept
+    when the camera sees it through the visible cornea and it falls inside the image. The centre is found from
+    the kept points.
 
     Args:
-        eye: Eye object
-        camera: Camera object
-        use_refraction: Whether to apply corneal refraction (default True)
+        eye: The eye.
+        camera: The camera that images the eye.
+        use_refraction: Whether the cornea refracts the outline. Without it, the outline is projected directly.
+        center_method: How the centre is found from the outline: "ellipse", "convex_hull" or "center_of_mass".
 
     Returns:
-        PupilData object with boundary points in camera image
+        PupilData with the outline as a list of Point2D and with the centre. Both are None when no point of the
+        outline is in the image.
+
+    Raises:
+        ValueError: If ``center_method`` is not one of the three methods.
 
     """
-    # Use the new eye method that already handles refraction and projection
-    boundary_points, _ = eye.get_pupil_in_camera_image(camera, use_refraction=use_refraction)
+    if center_method not in PUPIL_CENTER_METHODS:
+        raise ValueError(f"Unknown center_method '{center_method}'. Use one of {PUPIL_CENTER_METHODS}")
 
-    return PupilData(boundary_points=boundary_points)
+    pupil_world = eye.get_pupil().boundary_points  # 4 x N homogeneous world points
+    if use_refraction:
+        on_cornea, seen = find_refracted_positions(eye, camera.position, pupil_world[:3, :].T)
+        observed = [Position3D(*on_cornea[i]) for i in np.nonzero(seen)[0]]
+        if not observed:
+            warnings.warn(
+                "No refracted pupil points could be computed. Check camera-eye setup.", UserWarning, stacklevel=2
+            )
+            return PupilData.empty()
+    else:
+        observed = [Position3D.from_array(pupil_world[:, i]) for i in range(pupil_world.shape[1])]
+
+    projection = camera.project(observed)
+    in_image = projection.valid_mask & ~np.isnan(projection.image_points).any(axis=0)
+    boundary = [
+        Point2D(x=float(projection.image_points[0, i]), y=float(projection.image_points[1, i]))
+        for i in np.nonzero(in_image)[0]
+    ]
+    if not boundary:
+        refraction = "with" if use_refraction else "without"
+        warnings.warn(
+            f"No valid pupil points found in camera image ({refraction} refraction). Check camera-eye setup.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return PupilData.empty()
+
+    center = calculate_pupil_center_from_boundary(boundary, camera.camera_matrix.resolution, center_method)
+    return PupilData(boundary_points=boundary, center=center)
 
 
 def calculate_pupil_center_from_boundary(
@@ -114,41 +150,8 @@ def calculate_pupil_diameter_from_boundary(boundary_points: list[Point2D]) -> fl
     return float(extent / 2.0)
 
 
-def calculate_pupil_center_methods(
-    eye: "Eye", camera: Camera, use_refraction: bool = True, center_method: str = "ellipse"
-) -> PupilData:
-    """Gets pupil boundary and center in camera image using specified method.
-
-    Args:
-        eye: Eye object
-        camera: Camera object
-        use_refraction: Whether to use refraction model (default True)
-        center_method: Method to use for pupil center detection (default "ellipse")
-                      Options: "ellipse", "convex_hull", "center_of_mass"
-
-    Returns:
-        PupilData object containing boundary points and center using specified method, or empty
-        PupilData when the pupil does not project into the image
-
-    Raises:
-        ValueError: If center_method is not recognized
-
-    """
-    if center_method not in PUPIL_CENTER_METHODS:
-        raise ValueError(f"Unknown center_method '{center_method}'. Use one of {PUPIL_CENTER_METHODS}")
-
-    pupil_data = get_pupil_boundary_image(eye, camera, use_refraction=use_refraction)
-    if not pupil_data.boundary_points:
-        return PupilData.empty()
-
-    pupil_center = calculate_pupil_center_from_boundary(
-        pupil_data.boundary_points, camera.camera_matrix.resolution, center_method=center_method
-    )
-    return PupilData(boundary_points=pupil_data.boundary_points, center=pupil_center)
-
-
 def project_point_to_image(
-    eye: "Eye", camera: Camera, point: Position3D, use_refraction: bool = True
+    eye: "Eye", camera: "Camera", point: Position3D, use_refraction: bool = True
 ) -> Point2D | None:
     """Projects a single intraocular point to camera image coordinates.
 
@@ -158,7 +161,7 @@ def project_point_to_image(
 
     Args:
         eye: Eye object providing the corneal refraction.
-        camera: Camera object to project into.
+        camera: "Camera" object to project into.
         point: Intraocular point in world coordinates.
         use_refraction: Whether to apply corneal refraction (default True).
 
@@ -180,7 +183,7 @@ def project_point_to_image(
     return Point2D(x=float(image_points[0, 0]), y=float(image_points[1, 0]))
 
 
-def reverse_project_to_pupil_plane(eye: "Eye", camera: Camera, image_points: list[Point2D]) -> np.ndarray:
+def reverse_project_to_pupil_plane(eye: "Eye", camera: "Camera", image_points: list[Point2D]) -> np.ndarray:
     """Recovers eye-frame points in the pupil plane that image to the given camera points.
 
     Inverse of project_point_to_image for points constrained to the pupil plane at the eye's current
@@ -192,7 +195,7 @@ def reverse_project_to_pupil_plane(eye: "Eye", camera: Camera, image_points: lis
 
     Args:
         eye: Eye object providing the corneal refraction and current orientation.
-        camera: Camera object the points were imaged in.
+        camera: "Camera" object the points were imaged in.
         image_points: Camera-image points to invert.
 
     Returns:
@@ -236,7 +239,7 @@ def reverse_project_to_pupil_plane(eye: "Eye", camera: Camera, image_points: lis
 
 
 def image_jacobian(
-    eye: "Eye", camera: Camera, eye_frame_point: np.ndarray, epsilon: float = 0.05
+    eye: "Eye", camera: "Camera", eye_frame_point: np.ndarray, epsilon: float = 0.05
 ) -> np.ndarray | None:
     """Central-difference Jacobian d(image px)/d(eye-frame mm) of the refracted projection at a point.
 
@@ -246,7 +249,7 @@ def image_jacobian(
 
     Args:
         eye: Eye object providing the corneal refraction and current orientation.
-        camera: Camera object to project into.
+        camera: "Camera" object to project into.
         eye_frame_point: Point in eye-frame coordinates at which to evaluate the Jacobian.
         epsilon: Central-difference step in millimetres (default 0.05).
 

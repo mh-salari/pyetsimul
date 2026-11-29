@@ -5,6 +5,7 @@ import pytest
 
 from pyetsimul.core.camera import Camera
 from pyetsimul.core.eye import Eye
+from pyetsimul.optics.pupil_imaging import get_pupil_image
 from pyetsimul.types import Point2D, Position3D
 
 
@@ -33,7 +34,7 @@ def test_camera_pointed_at_eye() -> None:
     # Get pupil image with 20 points
     num_boundary_points = 20
     e.pupil.n = num_boundary_points  # Set pupil resolution
-    pupil_boundary_points, _ = e.get_pupil_in_camera_image(c)
+    pupil_boundary_points = get_pupil_image(e, c).boundary_points
 
     # MATLAB reference values from proper setup
     matlab_expected_points = np.array([
@@ -91,7 +92,7 @@ def test_output_properties() -> None:
     e.look_at(Position3D(x=0, y=0, z=0))
 
     e.pupil.n = 20  # Set pupil resolution
-    pupil_boundary_points, _ = e.get_pupil_in_camera_image(c)
+    pupil_boundary_points = get_pupil_image(e, c).boundary_points
 
     assert pupil_boundary_points is not None, "pupil_boundary_points should not be None for these inputs"
 
@@ -140,7 +141,7 @@ def test_eye_facing_away_from_camera() -> None:
 
     # Expect warning about no refracted pupil points
     with pytest.warns(UserWarning, match="No refracted pupil points could be computed"):
-        pupil_boundary_points, _ = e.get_pupil_in_camera_image(c)
+        pupil_boundary_points = get_pupil_image(e, c).boundary_points
 
     # Should return None for back-of-eye scenario
     assert pupil_boundary_points is None, "Should return None when eye faces away from camera"
@@ -175,7 +176,7 @@ def test_eye_behind_camera() -> None:
 
     # Expect warning about no valid pupil points found
     with pytest.warns(UserWarning, match="No valid pupil points found in camera image"):
-        pupil_boundary_points, _ = e.get_pupil_in_camera_image(c)
+        pupil_boundary_points = get_pupil_image(e, c).boundary_points
 
     # Should return None for behind-camera scenario
     assert pupil_boundary_points is None, "Should return None when eye is behind camera"
@@ -209,7 +210,7 @@ def test_eye_rotated_90_degrees() -> None:
 
     # Get pupil image - may return None or some points depending on geometry
     e.pupil.n = 20  # Set pupil resolution
-    pupil_boundary_points, _ = e.get_pupil_in_camera_image(c)
+    pupil_boundary_points = get_pupil_image(e, c).boundary_points
 
     # In this case we just verify the method handles it gracefully
     # Could be None or a valid result depending on exact geometry

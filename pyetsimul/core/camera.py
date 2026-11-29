@@ -14,6 +14,7 @@ from pyetsimul.log import debug, info, table
 
 from ..camera_noise import GlintNoiseConfig, apply_glint_noise
 from ..optics.glint_size import compute_glint_diameter
+from ..optics.pupil_imaging import get_pupil_image
 from ..optics.reflections import find_corneal_reflection
 from ..types import (
     CameraImage,
@@ -639,15 +640,12 @@ class Camera:
                         else:
                             glint_sizes_px.append(None)
 
-        # Get pupil boundary and center
-        pupil_boundary, pupil_center = eye.get_pupil_in_camera_image(
-            self, use_refraction=use_refraction, center_method=center_method
-        )
+        pupil = get_pupil_image(eye, self, use_refraction=use_refraction, center_method=center_method)
 
         return CameraImage(
             corneal_reflections=corneal_reflections,
-            pupil_boundary=pupil_boundary,
-            pupil_center=pupil_center,
+            pupil_boundary=pupil.boundary_points,
+            pupil_center=pupil.center,
             resolution=self.camera_matrix.resolution,
             glint_sizes_px=glint_sizes_px if has_any_glint_size else None,
         )

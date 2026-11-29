@@ -212,6 +212,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `pyetsimul.optics.pupil_imaging` does this for an `(N, 3)` array of points. It returns the points on the cornea, and
   an array that is True for the points seen through the visible cornea.
 
+- **Changed: one function, `get_pupil_image`, gives the pupil in the image of a camera.**
+  Before, there were two ways. `eye.get_pupil_in_camera_image(camera)` returned the outline and the center as a pair,
+  and `calculate_pupil_center_methods(eye, camera)` and `get_pupil_boundary_image(eye, camera)` returned them as a
+  `PupilData`. Now `get_pupil_image(eye, camera, use_refraction, center_method)` from
+  `pyetsimul.optics.pupil_imaging` returns a `PupilData` with `boundary_points` and `center`, and the other three are
+  removed.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

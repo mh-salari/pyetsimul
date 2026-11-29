@@ -12,6 +12,7 @@ import numpy as np
 from pyetsimul.log import info
 
 from ..core import Camera, Eye, Light
+from ..optics.pupil_imaging import get_pupil_image
 from ..types import Position3D
 from .coordinate_utils import prepare_eye_data_for_plots
 from .integrated_plots import plot_setup_and_camera_view
@@ -315,8 +316,10 @@ def plot_interactive_pupil_comparison(
         eye_realistic.look_at(controls.target_point)
 
         # Get pupil images in camera view
-        elliptical_pupil_img, elliptical_center = eye_elliptical.get_pupil_in_camera_image(camera)
-        realistic_pupil_img, realistic_center = eye_realistic.get_pupil_in_camera_image(camera)
+        elliptical_pupil = get_pupil_image(eye_elliptical, camera)
+        elliptical_pupil_img, elliptical_center = elliptical_pupil.boundary_points, elliptical_pupil.center
+        realistic_pupil = get_pupil_image(eye_realistic, camera)
+        realistic_pupil_img, realistic_center = realistic_pupil.boundary_points, realistic_pupil.center
 
         # Clear axes
         ax1.cla()
