@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..types import Position3D
+
 if TYPE_CHECKING:
     from ..core import Eyelid
 
@@ -17,58 +19,34 @@ if TYPE_CHECKING:
 def generate_eyelid_points_local(
     eyelid: Eyelid, n_points: int = 500, rng: np.random.Generator | None = None
 ) -> np.ndarray:
-    """Generate eyelid surface points as (N, 3) array in local coordinates.
+    """Generate points on the eyelid itself, as an (M, 3) array in eyelid coordinates.
 
-    Sample full sphere, keep front hemisphere points
-    that are outside the rotated elliptical opening, keep all back hemisphere points.
+    The points are drawn at random on the sphere of the eyelid. A point in the opening is left out, so M is at
+    most ``n_points``.
 
     Args:
-        eyelid: Eyelid object with sphere and ellipse parameters
-        n_points: Number of surface points to generate
-        rng: Random number generator (None = use default)
+        eyelid: The eyelid to take the points from.
+        n_points: Number of points drawn on the sphere.
+        rng: Random number generator. Without one, a new generator is used.
 
     Returns:
-        Array of shape (M, 3) where M <= n_points containing eyelid surface points
+        Array of shape (M, 3) with the points that lie on the eyelid.
 
     """
     if rng is None:
         rng = np.random.default_rng()
 
-    center_coordinates_array = np.array([eyelid.center.x, eyelid.center.y, eyelid.center.z], dtype=float)
     sphere_radius = float(eyelid.sphere_radius)
-
     phi_vals = rng.uniform(0.0, np.pi, n_points)
     theta_vals = rng.uniform(0.0, 2.0 * np.pi, n_points)
 
-    # No rotation angle - ellipse aligned with coordinate axes
-    cos_a = 1.0
-    sin_a = 0.0
-
-    # Ellipse parameters used for masking
-    width, height = eyelid.ellipse_axes()
-    y_center = eyelid.ellipse_center_offset()
-
     eyelid_points = []
-    for i in range(n_points):
-        phi = phi_vals[i]
-        theta = theta_vals[i]
-
-        x = center_coordinates_array[0] + sphere_radius * np.sin(phi) * np.cos(theta)
-        y = center_coordinates_array[1] + sphere_radius * np.cos(phi)
-        z = center_coordinates_array[2] - sphere_radius * np.sin(phi) * np.sin(theta)
-
-        if z <= center_coordinates_array[2]:
-            # Apply in-plane rotation for ellipse test
-            x_rot = (x - center_coordinates_array[0]) * cos_a - (y - center_coordinates_array[1]) * sin_a
-            y_rot = (x - center_coordinates_array[0]) * sin_a + (y - center_coordinates_array[1]) * cos_a
-
-            if width > 0.0 and height > 0.0:
-                y_rel = y_rot - y_center
-                ellipse_test = (x_rot / (width / 2.0)) ** 2 + (y_rel / (height / 2.0)) ** 2
-                if ellipse_test <= 1.0:
-                    continue  # Skip points inside opening
-
-        eyelid_points.append([x, y, z])
+    for phi, theta in zip(phi_vals, theta_vals, strict=True):
+        x = eyelid.center.x + sphere_radius * np.sin(phi) * np.cos(theta)
+        y = eyelid.center.y + sphere_radius * np.cos(phi)
+        z = eyelid.center.z - sphere_radius * np.sin(phi) * np.sin(theta)
+        if eyelid.point_within_eyelid(Position3D(x, y, z)):
+            eyelid_points.append([x, y, z])
 
     return np.array(eyelid_points, dtype=float)
 
