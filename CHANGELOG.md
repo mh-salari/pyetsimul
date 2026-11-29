@@ -152,8 +152,9 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   that Mastropietro et al. measured between 30° down and 30° up. Beyond 30° the distances at 30° are used. `openness`
   still lowers only the upper lid. `openness=1` is now this open eye. Before, it was an opening as high as the cornea.
   The size of the opening can be set with `eye.eyelid.width`, `eye.eyelid.upper_margin` and
-  `eye.eyelid.lower_margin`. `Eyelid.phi_max`, `lower_cap_fraction`, `ellipse_width_to_height` and
-  `compute_opening_band` are removed, and `create_eyelid` no longer takes `phi_max`.
+  `eye.eyelid.lower_margin`. `Eyelid.phi_max`, `lower_cap_fraction`, `ellipse_width_to_height`,
+  `compute_opening_band` and `create_eyelid` are removed. An eyelid is built with
+  `Eyelid(center, sphere_radius, openness)`.
 
 - **Removed: `intersect`, `normal_at`, `intersect_posterior` and `normal_at_posterior` of a cornea.**
   Before, a cornea had these four methods for a single ray. On a toric cornea, `intersect` and `normal_at` ignored the

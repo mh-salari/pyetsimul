@@ -5,7 +5,7 @@ Defines the Eye class, integrating cornea, pupil, fovea displacement, and gaze m
 
 import copy
 import warnings
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -25,7 +25,7 @@ from .eye_operations import (
     orientation_through_target,
     origin_for_orientation,
 )
-from .eyelid import Eyelid, create_eyelid
+from .eyelid import Eyelid
 from .off_axis_pupil import OffAxisPupilConfig
 from .pupil import Pupil, RealisticPupilParams, create_pupil, deserialize_pupil
 from .pupil_decentration import PupilDecentrationConfig, PupilDecentrationRegistry
@@ -257,16 +257,9 @@ class Eye:
         center = Position3D(0.0, 0.0, self.eyeball_center_z)
         sphere_radius = self.model.axial_length / 2.0
         if previous is None:
-            self.eyelid = create_eyelid(center, sphere_radius, EyeAnatomyDefaults.EYELID_OPENNESS)
+            self.eyelid = Eyelid(center, sphere_radius, EyeAnatomyDefaults.EYELID_OPENNESS)
         else:
-            self.eyelid = create_eyelid(
-                center,
-                sphere_radius,
-                previous.openness,
-                width=previous.width,
-                upper_margin=previous.upper_margin,
-                lower_margin=previous.lower_margin,
-            )
+            self.eyelid = replace(previous, center=center, sphere_radius=sphere_radius)
         self._update_eyelid_gaze()
 
     def _update_eyelid_gaze(self) -> None:

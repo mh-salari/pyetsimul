@@ -11,7 +11,7 @@ from .corneal_tilt import CornealTilt
 from .eye import Eye
 from .eye_model import EyeModel, get_eye_model, list_eye_models, register_eye_model
 from .eye_tracker import EyeTracker
-from .eyelid import Eyelid, create_eyelid
+from .eyelid import Eyelid
 from .light import Light
 
 __all__ = [
@@ -27,7 +27,6 @@ __all__ = [
     "SphericalCornea",
     "ToricCornea",
     "create_cornea",
-    "create_eyelid",
     "get_eye_model",
     "list_eye_models",
     "register_eye_model",

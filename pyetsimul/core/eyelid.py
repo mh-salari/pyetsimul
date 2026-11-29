@@ -129,25 +129,3 @@ class Eyelid:
             gaze_elevation_deg=data["gaze_elevation_deg"],
             pupil_height=data["pupil_height"],
         )
-
-
-def create_eyelid(
-    center: Position3D,
-    sphere_radius: float,
-    openness: float,
-    width: float = EyelidDefaults.WIDTH,
-    upper_margin: float = EyelidDefaults.UPPER_MARGIN,
-    lower_margin: float = EyelidDefaults.LOWER_MARGIN,
-) -> Eyelid:
-    """Factory function to create an Eyelid with explicit parameters.
-
-    Eye should pass its center and axial radius to avoid circular dependencies.
-    """
-    return Eyelid(
-        center=center,
-        sphere_radius=sphere_radius,
-        openness=openness,
-        width=width,
-        upper_margin=upper_margin,
-        lower_margin=lower_margin,
-    )
