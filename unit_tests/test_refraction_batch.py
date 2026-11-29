@@ -52,7 +52,7 @@ def test_single_conic_on_surface_and_snell() -> None:
     center, radius, k = _xyz(c.center), c.anterior_radius, c.anterior_k
     surface = ConicSurface(center, radius, k)
     objs = _objects()
-    pts, valid = rb.find_refraction_conic_batch(CAMERA, objs, surface, N_AIR, N_CORNEA)
+    pts, valid = rb.find_refraction_surface_batch(CAMERA, objs, surface, N_AIR, N_CORNEA)
     assert valid.sum() >= 35
     p, o = pts[valid], objs[valid]
     cz = center[2] - radius / (1 + k)
@@ -69,7 +69,7 @@ def test_single_sphere_on_surface_and_snell() -> None:
     center, radius = _xyz(c.center), c.anterior_radius
     surface = SphereSurface(center, radius)
     objs = _objects()
-    pts, valid = rb.find_refraction_sphere_batch(CAMERA, objs, surface, N_AIR, N_CORNEA)
+    pts, valid = rb.find_refraction_surface_batch(CAMERA, objs, surface, N_AIR, N_CORNEA)
     assert valid.sum() >= 35
     p, o = pts[valid], objs[valid]
     npt.assert_allclose(np.linalg.norm(p - center, axis=1), radius, atol=1e-6)  # on the sphere
@@ -118,3 +118,19 @@ def test_dual_conic_forward_inverse() -> None:
 def test_dual_sphere_forward_inverse() -> None:
     """The stack solver inverts a known forward ray-trace through both spherical corneal surfaces."""
     _dual_forward_inverse(conic=False)
+
+
+def test_sphere_and_conic_with_k_0_refract_at_the_same_points() -> None:
+    """The search that a sphere takes and the search that every other surface takes agree on a sphere."""
+    c = SphericalCornea()
+    c.setup_eye_geometry(24.75)
+    center, radius = _xyz(c.center), c.anterior_radius
+    objs = _objects()
+    on_sphere, found_sphere = rb.find_refraction_surface_batch(
+        CAMERA, objs, SphereSurface(center, radius), N_AIR, N_CORNEA
+    )
+    on_conic, found_conic = rb.find_refraction_surface_batch(
+        CAMERA, objs, ConicSurface(center, radius, 0.0), N_AIR, N_CORNEA
+    )
+    npt.assert_array_equal(found_sphere, found_conic)
+    npt.assert_allclose(on_conic[found_conic], on_sphere[found_sphere], atol=1e-10)

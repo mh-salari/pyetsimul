@@ -426,11 +426,15 @@ class Cornea(ABC):
         world = (np.column_stack([local_points, np.ones(len(local_points))]) @ et.T)[:, :3]
         return np.where(valid[:, None], world, np.nan), valid
 
-    @abstractmethod
     def _find_refraction_batch_own_frame(
         self, camera: np.ndarray, objects: np.ndarray, n_outside: float, n_cornea: float, n_aqueous: float
     ) -> tuple[np.ndarray, np.ndarray]:
         """Corneal points where ``(N, 3)`` objects refract toward the camera, all in the cornea's own frame."""
+        stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
+        if len(stack) > 1:
+            return refraction_batch.find_refraction_stack_batch(camera, objects, stack, n_start)
+        surface, n_in_front = stack[0]
+        return refraction_batch.find_refraction_surface_batch(camera, objects, surface, n_in_front, n_start)
 
     def refract_ray_inward(self, ray: Ray, n_outside: float, n_cornea: float, n_aqueous: float) -> Ray | None:
         """Trace a ray arriving from the air inward through the cornea.
@@ -734,17 +738,6 @@ class SphericalCornea(Cornea):
         center = self.get_posterior_center()
         return SphereSurface(np.array([center.x, center.y, center.z]), self.posterior_radius)
 
-    def _find_refraction_batch_own_frame(
-        self, camera: np.ndarray, objects: np.ndarray, n_outside: float, n_cornea: float, n_aqueous: float
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Corneal points where ``(N, 3)`` objects refract toward the camera, through one or both spheres."""
-        if self.use_posterior_surface:
-            stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
-            return refraction_batch.find_refraction_stack_batch(camera, objects, stack, n_start)
-        return refraction_batch.find_refraction_sphere_batch(
-            camera, objects, self.anterior_surface(), n_outside, n_cornea
-        )
-
 
 @dataclass
 class ConicCornea(Cornea):
@@ -966,17 +959,6 @@ class ConicCornea(Cornea):
         """The posterior conic, in the cornea's own frame."""
         center = self.get_posterior_center()
         return ConicSurface(np.array([center.x, center.y, center.z]), self.posterior_radius, self.posterior_k)
-
-    def _find_refraction_batch_own_frame(
-        self, camera: np.ndarray, objects: np.ndarray, n_outside: float, n_cornea: float, n_aqueous: float
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Corneal points where ``(N, 3)`` objects refract toward the camera, through every refracting surface."""
-        if self.use_posterior_surface:
-            stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
-            return refraction_batch.find_refraction_stack_batch(camera, objects, stack, n_start)
-        return refraction_batch.find_refraction_conic_batch(
-            camera, objects, self.anterior_surface(), n_outside, n_cornea
-        )
 
 
 @dataclass

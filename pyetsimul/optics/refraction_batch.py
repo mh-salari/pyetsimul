@@ -7,7 +7,7 @@ All N object points are solved together as numpy arrays -- a bisection for the i
 Newton step for the out-of-plane (aspheric) and two-surface corrections -- so the whole pupil boundary
 refracts in one pass.
 
-Single-surface variants refract once (air <-> cornea). ``find_refraction_stack_batch`` refracts through a stack
+``find_refraction_surface_batch`` refracts once, at a single surface. ``find_refraction_stack_batch`` refracts through a stack
 of surfaces, such as the posterior and anterior surfaces of a cornea and a tear film. ``trace_path`` follows rays
 through a path of surfaces, where each step refracts or reflects them.
 
@@ -20,7 +20,7 @@ from itertools import starmap
 
 import numpy as np
 
-from .surfaces import ConicSurface, SphereSurface, Surface, unit_rows
+from .surfaces import SphereSurface, Surface, unit_rows
 
 # The refracting surfaces from the object side outward, each with the refractive index of the medium in front
 # of it.
@@ -235,19 +235,19 @@ def refract_rays_inward(
 # ---------------------------------------------------------------------------
 
 
-def _snell_residual_conic(
+def _snell_residual(
     direction: np.ndarray,
     camera: np.ndarray,
     objects: np.ndarray,
-    surface: ConicSurface,
+    surface: Surface,
     n_out: float,
-    n_conic: float,
+    n_inside: float,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Snell residual ``n_out sin θ_cam - n_conic sin θ_obj`` for candidate refraction directions.
+    """Snell residual ``n_out sin θ_cam - n_inside sin θ_obj`` for candidate refraction directions.
 
-    Each direction points from the conic centre to a trial surface point; the residual is zero when the
-    incidence and transmission angles at that point satisfy Snell's law for the object-to-camera path.
-    Also returns the surface point, normal, and the two ray directions for the caller's Newton step.
+    Each direction points from the centre of the surface to a trial surface point. The residual is zero when
+    the incidence and transmission angles at that point satisfy Snell's law for the path from the object to the
+    camera. Also returns the surface point, normal, and the two ray directions for the caller's Newton step.
     """
     point, ok = surface.point_along(direction)
     normal = surface.normal(point)
@@ -257,26 +257,30 @@ def _snell_residual_conic(
     cos_obj = -np.einsum("ij,ij->i", normal, d_obj)
     sin_cam = np.sqrt(np.maximum(0.0, 1.0 - cos_cam * cos_cam))
     sin_obj = np.sqrt(np.maximum(0.0, 1.0 - cos_obj * cos_obj))
-    return n_out * sin_cam - n_conic * sin_obj, point, normal, d_obj, d_cam, ok
+    return n_out * sin_cam - n_inside * sin_obj, point, normal, d_obj, d_cam, ok
 
 
-def find_refraction_conic_batch(
+def find_refraction_surface_batch(
     camera: np.ndarray,
     objects: np.ndarray,
-    surface: ConicSurface,
+    surface: Surface,
     n_outside: float,
-    n_conic: float,
+    n_inside: float,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Refraction points on a single conic surface for ``(N, 3)`` object points.
+    """Refraction points on a single surface for ``(N, 3)`` object points.
 
-    Two stages. Stage 1 finds the in-plane solution: the refraction direction is interpolated between the
-    to-object and to-camera directions by ``alpha in [0, 1]``, and the Snell residual is monotonic and
-    sign-changing in alpha, so a bracketed bisection finds the unique root directly on the conic (no
-    spherical approximation). Stage 2 handles the asphere: when ``k != 0`` the refraction point leaves the
-    camera-centre-object plane slightly, so a 2D Newton in ``(alpha, beta)`` adds an out-of-plane offset
-    ``beta`` along ``perp``, driving both the Snell residual and the coplanarity residual
-    ``normal . (d_obj x d_cam)`` to zero. The surface can be toric.
+    The search has two stages. Stage 1 finds the solution in the plane of the camera, the centre of the surface
+    and the object. The direction from the centre to the refraction point is interpolated between the direction
+    to the object and the direction to the camera by ``alpha in [0, 1]``. The Snell residual changes sign once
+    over this range, so a bisection finds its root on the surface itself. Stage 2 is for a surface that is not
+    a sphere, where the refraction point leaves that plane slightly. A 2D Newton search in ``(alpha, beta)``
+    adds an offset ``beta`` out of the plane along ``perp``, and brings both the Snell residual and the
+    coplanarity residual ``normal . (d_obj x d_cam)`` to zero.
+
+    On a sphere the refraction point stays in the plane, so a sphere takes stage 1 only.
     """
+    if isinstance(surface, SphereSurface):
+        return _find_refraction_sphere_batch(camera, objects, surface, n_outside, n_inside)
     center = surface.center
     to_cam = unit_rows((camera - center)[None, :].repeat(objects.shape[0], 0))
     to_obj = unit_rows(objects - center)
@@ -285,8 +289,8 @@ def find_refraction_conic_batch(
         return to_cam * alpha[:, None] + to_obj * (1.0 - alpha)[:, None] + perp * beta[:, None]
 
     def snell(alpha: np.ndarray) -> np.ndarray:
-        return _snell_residual_conic(
-            direction(alpha, np.zeros_like(alpha), 0.0), camera, objects, surface, n_outside, n_conic
+        return _snell_residual(
+            direction(alpha, np.zeros_like(alpha), 0.0), camera, objects, surface, n_outside, n_inside
         )[0]
 
     # Stage 1: in-plane Snell root in alpha in [0, 1] by vectorised bisection.
@@ -314,8 +318,8 @@ def find_refraction_conic_batch(
     beta = np.zeros(objects.shape[0])
 
     def residual2(alpha: np.ndarray, beta: np.ndarray) -> np.ndarray:
-        snell_r, _p, normal, d_obj, d_cam, _ok = _snell_residual_conic(
-            direction(alpha, beta, perp), camera, objects, surface, n_outside, n_conic
+        snell_r, _p, normal, d_obj, d_cam, _ok = _snell_residual(
+            direction(alpha, beta, perp), camera, objects, surface, n_outside, n_inside
         )
         coplanar = np.einsum("ij,ij->i", normal, _cross(d_obj, d_cam))
         return np.stack([snell_r, coplanar], -1)
@@ -338,7 +342,7 @@ def find_refraction_conic_batch(
     return np.where(valid[:, None], point, np.nan), valid
 
 
-def find_refraction_sphere_batch(
+def _find_refraction_sphere_batch(
     camera: np.ndarray, objects: np.ndarray, sphere: SphereSurface, n_outside: float, n_sphere: float
 ) -> tuple[np.ndarray, np.ndarray]:
     """Refraction points on a single sphere surface for ``(N, 3)`` object points.
