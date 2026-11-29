@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from pyetsimul.core import Camera, Eye, Light
+from pyetsimul.optics.reflections import find_corneal_reflection
 from pyetsimul.types import Position3D
 
 REFERENCE = Path(__file__).resolve().parent.parent / "reference.json"
@@ -37,7 +38,7 @@ def test_et_simul_matches_matlab_reference() -> None:
         eye.look_at(target)
 
         _, pupil_center = eye.get_pupil_in_camera_image(camera)
-        cr = eye.find_cr(light, camera)
+        cr = find_corneal_reflection(eye, light, camera)
         assert pupil_center is not None, f"pupil not visible at target {result['target_mm']}"
         assert cr is not None, f"glint not visible at target {result['target_mm']}"
         glint = camera.project(cr).image_points[:, 0]

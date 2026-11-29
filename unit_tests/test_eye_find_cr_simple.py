@@ -6,7 +6,7 @@ import pytest
 from pyetsimul.core.camera import Camera
 from pyetsimul.core.eye import Eye
 from pyetsimul.core.light import Light
-from pyetsimul.optics.reflections import find_corneal_reflection_simple
+from pyetsimul.optics.reflections import find_corneal_reflection, find_corneal_reflection_simple
 from pyetsimul.types import Position3D
 
 
@@ -103,7 +103,7 @@ def test_default_eye_has_a_simple_reflex_where_the_traced_glint_is() -> None:
     c.trans[0:3, 3] = np.array([30000, 0, -40000])
 
     cr = find_corneal_reflection_simple(e, l, c)
-    traced = e.find_cr(l, c)
+    traced = find_corneal_reflection(e, l, c)
 
     assert cr is not None
     assert traced is not None
@@ -120,5 +120,5 @@ def test_default_eye_simple_reflex_off_the_cornea() -> None:
     c = Camera()
     c.trans[0:3, 3] = 50000 * direction_from_axis(45.0)
 
-    assert e.find_cr(l, c) is None
+    assert find_corneal_reflection(e, l, c) is None
     assert find_corneal_reflection_simple(e, l, c) is None

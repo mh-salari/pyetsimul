@@ -12,6 +12,7 @@ import numpy as np
 
 from pyetsimul.core import Camera, ConicCornea, Eye, Light
 
+from ..optics.reflections import find_corneal_reflection
 from ..types import Position3D
 
 CORNEA_SURFACE_STEPS = 20  # grid points of the drawn corneal cap, radially and around the axis
@@ -79,7 +80,9 @@ def prepare_eye_data_for_plots(
         # The point on the cornea that reflects each light toward each camera (only if cameras available)
         cr_3d_per_camera = []
         if lights is not None and cameras:
-            cr_3d_per_camera = [[eye.find_cr(light, camera) for light in lights] for camera in cameras]
+            cr_3d_per_camera = [
+                [find_corneal_reflection(eye, light, camera) for light in lights] for camera in cameras
+            ]
         cr_3d_lists.append(cr_3d_per_camera)
 
     if cameras:

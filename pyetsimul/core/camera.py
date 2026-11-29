@@ -14,6 +14,7 @@ from pyetsimul.log import debug, info, table
 
 from ..camera_noise import GlintNoiseConfig, apply_glint_noise
 from ..optics.glint_size import compute_glint_diameter
+from ..optics.reflections import find_corneal_reflection
 from ..types import (
     CameraImage,
     CameraMatrix,
@@ -601,7 +602,7 @@ class Camera:
         if lights is not None:
             for light in lights:
                 # Find 3D corneal reflection position
-                cr_3d = eye.find_cr(light, self)
+                cr_3d = find_corneal_reflection(eye, light, self)
 
                 if cr_3d is None:
                     corneal_reflections.append(None)

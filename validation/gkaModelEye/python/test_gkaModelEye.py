@@ -20,6 +20,7 @@ from pyetsimul.core.eye import Eye
 from pyetsimul.core.eye_model import get_eye_model
 from pyetsimul.core.light import Light
 from pyetsimul.optics.pupil_imaging import calculate_pupil_center_from_boundary
+from pyetsimul.optics.reflections import find_corneal_reflection
 from pyetsimul.types import CameraMatrix, Point2D, Position3D
 
 warnings.filterwarnings("ignore")
@@ -90,7 +91,7 @@ def render_target(eye: Eye, camera: Camera, light: Light, target: np.ndarray) ->
     eye.look_at(Position3D(*target))
     rim = apparent_pupil_rim(eye, camera)
     rim_px = camera.project(list(starmap(Position3D, rim))).image_points.T
-    glint_3d = np.asarray(eye.find_cr(light, camera), float).ravel()[:3]
+    glint_3d = np.asarray(find_corneal_reflection(eye, light, camera), float).ravel()[:3]
     glint_px = camera.project(Position3D(*glint_3d)).image_points[:, 0]
     return pupil_centre(rim_px) + IMAGE_CENTRE_PX, glint_px + IMAGE_CENTRE_PX
 

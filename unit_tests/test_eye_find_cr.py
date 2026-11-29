@@ -6,6 +6,7 @@ import pytest
 from pyetsimul.core.camera import Camera
 from pyetsimul.core.eye import Eye
 from pyetsimul.core.light import Light
+from pyetsimul.optics.reflections import find_corneal_reflection
 from pyetsimul.types.geometry import Position3D
 
 
@@ -19,7 +20,7 @@ def test_basic_corneal_reflex() -> None:
     # Position camera to the side
     c.trans[0:3, 3] = np.array([30000, 0, -40000])
 
-    cr = e.find_cr(l, c)
+    cr = find_corneal_reflection(e, l, c)
 
     # MATLAB reference values
     expected_cr = np.array([
@@ -45,7 +46,7 @@ def test_different_positions() -> None:
     # Camera at different position
     c.trans[0:3, 3] = np.array([-25000, 10000, -35000])
 
-    cr = e.find_cr(l, c)
+    cr = find_corneal_reflection(e, l, c)
 
     # MATLAB reference values
     expected_cr = np.array([
@@ -69,7 +70,7 @@ def test_light_behind_eye() -> None:
     # Camera in front
     c.trans[0:3, 3] = np.array([20000, 0, -30000])
 
-    cr = e.find_cr(l, c)
+    cr = find_corneal_reflection(e, l, c)
 
     # Should return None when light is behind eye
     assert cr is None
@@ -86,7 +87,7 @@ def test_reflex_outside_cornea_boundary() -> None:
     e.look_at(target_down)
     c.trans[0:3, 3] = np.array([10000, 60000, -25000])
 
-    cr = e.find_cr(l, c)
+    cr = find_corneal_reflection(e, l, c)
 
     # Should return None when reflection is outside cornea boundary
     assert cr is None
@@ -99,7 +100,7 @@ def test_output_properties() -> None:
     c = Camera()
     c.trans[0:3, 3] = np.array([30000, 0, -40000])
 
-    cr = e.find_cr(l, c)
+    cr = find_corneal_reflection(e, l, c)
     assert cr is not None, "cr should not be None for these inputs"
 
     # Check types and shapes

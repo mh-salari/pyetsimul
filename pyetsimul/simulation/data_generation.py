@@ -262,7 +262,7 @@ class DataGenerationStrategy(VariationStrategy):
         if img.pupil_center is not None:
             pupil_center = [float(img.pupil_center.x), float(img.pupil_center.y)]
 
-        # Extract corneal reflections (glints) from camera image (not eye.find_cr!)
+        # Extract corneal reflections (glints) from camera image
         glints = []
         for cr in img.corneal_reflections:
             glints.append([float(cr.x), float(cr.y)] if cr is not None else None)

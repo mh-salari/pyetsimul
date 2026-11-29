@@ -7,6 +7,7 @@ from pyetsimul.core import Camera, CornealTilt, Eye, Light
 from pyetsimul.core.cornea import SphericalCornea
 from pyetsimul.core.eye_model import EyeModel, get_eye_model
 from pyetsimul.geometry.listings_law import calculate_eye_rotation
+from pyetsimul.optics.reflections import find_corneal_reflection
 from pyetsimul.types import Position3D, Vector3D
 
 OPTICAL_AXIS = np.array([0.0, 0.0, -1.0])
@@ -90,7 +91,7 @@ def test_glint_lies_on_the_tilted_cornea() -> None:
     eye.look_at(Position3D(0, 0, 0))
     camera = Camera()
     camera.point_at(eye.position)
-    glint = eye.find_cr(Light(position=Position3D(100, 0, 0)), camera)
+    glint = find_corneal_reflection(eye, Light(position=Position3D(100, 0, 0)), camera)
     center = (eye.cornea_trans @ np.array(eye.cornea.center))[:3]
     distance = np.linalg.norm(np.array([glint.x, glint.y, glint.z]) - center)
     assert distance == pytest.approx(eye.cornea.anterior_radius, abs=1e-9)

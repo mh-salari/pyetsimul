@@ -202,6 +202,10 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `generate_corneal_surface_points(eye, surface_type, n_points)` no longer takes an intersection function.
   `pyetsimul.utils.surface_points.generate` is removed without a replacement.
 
+- **Removed: `Eye.find_cr`.**
+  Before, `eye.find_cr(light, camera)` called `find_corneal_reflection(eye, light, camera)` from
+  `pyetsimul.optics.reflections`. Now the method is removed. Call the function.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

@@ -14,7 +14,6 @@ from pyetsimul.log import info, table
 
 from ..geometry.listings_law import calculate_eye_rotation
 from ..optics.pupil_imaging import calculate_pupil_center_from_boundary, calculate_pupil_diameter_from_boundary
-from ..optics.reflections import find_corneal_reflection
 from ..types import Direction3D, Point2D, Position3D, PupilData, Ray, RotationMatrix, TransformationMatrix, Vector3D
 from .cornea import ConicCornea, Cornea, SphericalCornea
 from .default_configs import EyeAnatomyDefaults
@@ -33,7 +32,6 @@ from .rotation_center import EyeballCenter
 
 if TYPE_CHECKING:
     from .camera import Camera
-    from .light import Light
 
 # The optical axis in eye-local coordinates, which runs along the negative z-axis.
 _OPTICAL_AXIS_LOCAL = np.array([0.0, 0.0, -1.0])
@@ -674,21 +672,6 @@ class Eye:
         p_local = Position3D.from_array(p_local_homogeneous[:3])
 
         return self.cornea.point_within_cornea(p_local)
-
-    def find_cr(self, light: "Light", camera: "Camera") -> Position3D | None:
-        """Finds the position of a corneal reflex.
-
-        Delegates to reflections module for corneal reflection calculation.
-
-        Args:
-            light: Light source object
-            camera: Camera object
-
-        Returns:
-            Position of corneal reflex, or None if not within cornea
-
-        """
-        return find_corneal_reflection(self, light, camera)
 
     def look_at(self, target_position: Position3D, method: str | None = None) -> None:
         """Rotates an eye to look at a given position in space.
