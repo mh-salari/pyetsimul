@@ -632,11 +632,10 @@ class Eye:
         self._settle_pose()
 
     def look_at(self, target_position: Position3D, method: str | None = None) -> None:
-        """Rotates an eye to look at a given position in space.
+        """Turn the eye so that it looks at a position in space.
 
-        Delegates to eye_operations module for gaze control.
-        Updates current_target_point to track the target position. With ``hold_fixation`` on, the eye turns
-        to this target again, with the same method, when it is placed or its rest orientation is set.
+        The eye keeps the target in ``current_target_point``. With ``hold_fixation`` on, the eye turns to this
+        target again, with the same method, when it is placed or its rest orientation is set.
 
         Args:
             target_position: Position in world coordinates to look at
@@ -702,9 +701,7 @@ class Eye:
         return self.model.anterior_chamber_depth * self.cornea.get_scale_factor()
 
     def get_pupil_radii(self) -> tuple[float, float]:
-        """Get current pupil radii.
-
-        Delegates to pupil object for radius information.
+        """The two radii of the pupil.
 
         Returns:
             Tuple of (x_radius, y_radius) in mm
@@ -713,9 +710,7 @@ class Eye:
         return self.pupil.get_radii()
 
     def get_pupil_diameter(self) -> float:
-        """Get current pupil diameter.
-
-        Delegates to pupil object for diameter information.
+        """The physical diameter of the pupil.
 
         Returns:
             Pupil diameter in mm
@@ -724,10 +719,9 @@ class Eye:
         return self.pupil.get_diameter()
 
     def set_pupil_radii(self, x_radius: float, y_radius: float) -> None:
-        """Set pupil radii and update decentration if enabled.
+        """Set the two radii of the pupil.
 
-        Delegates to pupil object for radius modification, then applies
-        decentration based on the new average diameter if decentration is enabled.
+        The pupil center follows the new size when decentration is enabled.
 
         Args:
             x_radius: Pupil radius in X direction (mm)
@@ -799,9 +793,7 @@ class Eye:
         self.pupil.pos_pupil = Position3D(x, y, z)
 
     def get_pupil_center_in_world(self) -> Position3D:
-        """Get pupil center in world coordinates.
-
-        Delegates to pupil object for world coordinate transformation.
+        """The center of the pupil in world coordinates.
 
         Returns:
             Pupil center position in world coordinates
