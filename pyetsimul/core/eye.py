@@ -208,7 +208,7 @@ class Eye:
         """Build the pupil of the model's type on the optical axis, at the model's default size."""
         model = self.model
         # Scale pupil radius based on corneal scaling factor
-        scaled_pupil_radius = (model.default_pupil_diameter / 2.0) * self.cornea.get_scale_factor()
+        scaled_pupil_radius = (model.default_pupil_diameter / 2.0) * self.cornea.scale_factor
 
         # Create pupil with optional n parameter and random seed
         pupil_kwargs = {}
@@ -488,7 +488,7 @@ class Eye:
     def rotation_center_depth_mm(self) -> float:
         """Depth of the rotation center for horizontal gaze behind the corneal apex, in mm."""
         if isinstance(self.model.rotation_center, EyeballCenter):
-            return float(self._fixed_rotation_center_local()[2] - self.cornea.get_apex_position().z)
+            return float(self._fixed_rotation_center_local()[2] - self.cornea.apex_position.z)
         return self.model.rotation_center.horizontal_depth_mm
 
     def _fixed_rotation_center_local(self) -> np.ndarray:
@@ -506,7 +506,7 @@ class Eye:
         """Azimuth rotation center in eye-local coordinates: nasal-signed lateral plus depth behind the apex."""
         center = self.model.rotation_center
         nasal = -center.horizontal_nasal_mm if self.which_eye == "right" else center.horizontal_nasal_mm
-        apex_to_center = abs(self.cornea.get_apex_position().z)
+        apex_to_center = abs(self.cornea.apex_position.z)
         return np.array([nasal, 0.0, center.horizontal_depth_mm - apex_to_center], dtype=float)
 
     @property
@@ -685,7 +685,7 @@ class Eye:
     @property
     def anterior_chamber_depth(self) -> float:
         """Distance from the corneal apex to the pupil plane in mm, scaled with the corneal radius if the cornea scales."""
-        return self.model.anterior_chamber_depth * self.cornea.get_scale_factor()
+        return self.model.anterior_chamber_depth * self.cornea.scale_factor
 
     @property
     def pupil_radii(self) -> tuple[float, float]:
@@ -814,7 +814,7 @@ class Eye:
 
         The pupil center is at this point before the off-axis offset, the decentration and an offset set by hand.
         """
-        apex = self.cornea.get_apex_position()
+        apex = self.cornea.apex_position
         return Position3D(apex.x, apex.y, apex.z + self.anterior_chamber_depth)
 
     def _configured_pupil_position(self) -> Position3D:
@@ -961,7 +961,7 @@ class Eye:
         "center" convention, whose origin is et_simul's rotation center (0.045 mm in front of the globe
         center in the et_simul eye).
         """
-        return self.cornea.get_apex_position().z + self.model.axial_length / 2.0
+        return self.cornea.apex_position.z + self.model.axial_length / 2.0
 
     @property
     def fovea_position(self) -> Position3D:
@@ -1068,7 +1068,7 @@ class Eye:
     def pprint(self) -> None:
         """Print detailed eye anatomy parameters in a formatted table."""
         cornea_center = Position3D.from_array(self.cornea.trans @ np.array(self.cornea.center))
-        apex_pos = self.cornea.get_apex_position()
+        apex_pos = self.cornea.apex_position
         pupil_pos = self.pupil.pos_pupil
         x_radius, _ = self.pupil_radii
 
@@ -1078,7 +1078,7 @@ class Eye:
             ["Axial length L (mm)", f"{self.model.axial_length:.3f}"],
             *self._rotation_center_rows(),
             ["Corneal thickness t (mm)", f"{self.cornea.thickness:.3f}"],
-            ["Corneal depth d_c (mm)", f"{self.cornea.get_corneal_depth():.3f}"],
+            ["Corneal depth d_c (mm)", f"{self.cornea.corneal_depth:.3f}"],
             ["Anterior chamber depth (mm)", f"{self.anterior_chamber_depth:.3f}"],
             ["Refractive index n_cornea", f"{self.cornea.refractive_index:.3f}"],
             ["Refractive index n_aqueous", f"{self.model.n_aqueous_humor:.3f}"],

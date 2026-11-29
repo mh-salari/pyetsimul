@@ -113,7 +113,7 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   center, as measured in real eyes (Pande & Hillman, 1993; Yang et al., 2002).
 
 - **Fixed: the glint size and the plots used the untilted cornea.**
-  A cornea gives its positions (`cornea.center`, `get_posterior_center()`) in its own frame, which its tilt rotates.
+  A cornea gives its positions (`cornea.center`, `cornea.posterior_center`) in its own frame, which its tilt rotates.
   Before, the glint size, the setup, anatomy and cross-section plots and `eye.pprint()` used the cornea as if it were
   not tilted. Now `cornea.trans` takes these positions to eye-local coordinates and `eye.cornea_trans` to world
   coordinates, and these places use them. The setup plot draws the optical axis from the eyeball center.
@@ -250,7 +250,7 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
 - **Changed: `Cornea.setup_eye_geometry` is now `Cornea.place_in_eye`.**
   Before, `cornea.setup_eye_geometry(axial_length)` gave the cornea its position and returned a dictionary of four
   values. Now `cornea.place_in_eye(axial_length)` gives the cornea its position and returns nothing. The four values
-  are `cornea.get_scale_factor()`, `cornea.get_corneal_depth()`, `cornea.get_apex_position()` and
+  are `cornea.scale_factor`, `cornea.corneal_depth`, `cornea.apex_position` and
   `cornea.cornea_center_to_rotation_center_default`. `create_cornea(name, ...)` no longer needs a center.
 
 - **Changed: the pupil size, the pupil center and the anterior chamber depth of an eye are read as properties.**
@@ -266,6 +266,11 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
 - **Removed: `Eye.get_pupil_position`.**
   It returned the point on the optical axis at the anterior chamber depth. The pupil center is there only when it has
   no offset. The pupil center in eye coordinates is `eye.pupil.pos_pupil`.
+
+- **Changed: the apex, the posterior center, the corneal depth and the scale factor of a cornea are read as properties.**
+  Before, they were read with a call: `cornea.get_apex_position()`, `cornea.get_posterior_center()`,
+  `cornea.get_corneal_depth()` and `cornea.get_scale_factor()`. Now they are `cornea.apex_position`,
+  `cornea.posterior_center`, `cornea.corneal_depth` and `cornea.scale_factor`, without brackets.
 
 ## [6.0.0] - 2026-11-15
 

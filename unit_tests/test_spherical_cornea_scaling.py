@@ -15,7 +15,7 @@ def test_default_scaling() -> None:
     cornea = SphericalCornea()
     cornea.center = Position3D(x=0.0, y=0.0, z=-4.35)  # Set center for testing
 
-    assert cornea.get_scale_factor() == pytest.approx(1.0)
+    assert cornea.scale_factor == pytest.approx(1.0)
     assert cornea.anterior_radius == pytest.approx(7.98)
     assert cornea.posterior_radius == pytest.approx(6.22)
     assert cornea.thickness == pytest.approx(0.55)
@@ -30,7 +30,7 @@ def test_custom_radius_scaling() -> None:
     expected_scale = custom_radius / 7.98  # ~1.2531
 
     # Test scale factor
-    assert abs(cornea.get_scale_factor() - expected_scale) < 1e-6
+    assert abs(cornea.scale_factor - expected_scale) < 1e-6
 
     # Test anterior radius (not scaled - it's the input)
     assert cornea.anterior_radius == custom_radius
@@ -53,7 +53,7 @@ def test_small_radius_scaling() -> None:
     expected_scale = custom_radius / 7.98  # ~0.8747
 
     # Test scale factor
-    assert abs(cornea.get_scale_factor() - expected_scale) < 1e-6
+    assert abs(cornea.scale_factor - expected_scale) < 1e-6
 
     # Test scaled parameters
     expected_posterior = expected_scale * 6.22
@@ -101,7 +101,7 @@ def test_posterior_center_scaling() -> None:
         z=-5 - thickness_term,  # z shifts by thickness
     )
 
-    actual_posterior = cornea.get_posterior_center()
+    actual_posterior = cornea.posterior_center
     actual_posterior.assert_close(expected_posterior, rtol=1e-12)
 
 
@@ -109,7 +109,7 @@ def test_corneal_depth_scaling() -> None:
     """Test that corneal depth scales with anterior radius."""
     # Default cornea
     default_cornea = SphericalCornea(_limbus_diameter_default=ET_SIMUL_LIMBUS_DIAMETER)
-    assert abs(default_cornea.get_corneal_depth() - 3.54) < 1e-9
+    assert abs(default_cornea.corneal_depth - 3.54) < 1e-9
 
     # Custom cornea
     custom_radius = 9
@@ -118,7 +118,7 @@ def test_corneal_depth_scaling() -> None:
     )
     expected_scale = custom_radius / 7.98
     expected_depth = expected_scale * 3.54
-    assert abs(custom_cornea.get_corneal_depth() - expected_depth) < 1e-9
+    assert abs(custom_cornea.corneal_depth - expected_depth) < 1e-9
 
 
 def test_apex_position_scaling() -> None:
@@ -134,7 +134,7 @@ def test_apex_position_scaling() -> None:
         z=-6 - custom_radius,  # z shifts by radius
     )
 
-    actual_apex = cornea.get_apex_position()
+    actual_apex = cornea.apex_position
     actual_apex.assert_close(expected_apex, rtol=1e-12)
 
 
@@ -145,7 +145,7 @@ def test_scaling_consistency() -> None:
         anterior_radius=custom_radius, scale_with_radius=True, _limbus_diameter_default=ET_SIMUL_LIMBUS_DIAMETER
     )
 
-    scale = cornea.get_scale_factor()
+    scale = cornea.scale_factor
 
     # All scaled parameters should use the same scale factor
     expected_posterior = scale * 6.22
@@ -154,7 +154,7 @@ def test_scaling_consistency() -> None:
 
     assert abs(cornea.posterior_radius - expected_posterior) < 1e-9
     assert abs(cornea.thickness - expected_thickness) < 1e-9
-    assert abs(cornea.get_corneal_depth() - expected_depth) < 1e-9
+    assert abs(cornea.corneal_depth - expected_depth) < 1e-9
 
 
 def test_reference_values() -> None:
@@ -182,12 +182,12 @@ def test_multiple_radii(radius: float) -> None:
     expected_scale = radius / 7.98
 
     # Test that scale factor is correct
-    assert abs(cornea.get_scale_factor() - expected_scale) < 1e-10
+    assert abs(cornea.scale_factor - expected_scale) < 1e-10
 
     # Test that all parameters scale consistently
     assert abs(cornea.posterior_radius - expected_scale * 6.22) < 1e-12
     assert abs(cornea.thickness - expected_scale * 0.55) < 1e-12
-    assert abs(cornea.get_corneal_depth() - expected_scale * 3.54) < 1e-12
+    assert abs(cornea.corneal_depth - expected_scale * 3.54) < 1e-12
 
     # Test anatomical constraint: anterior > posterior
     assert cornea.anterior_radius > cornea.posterior_radius

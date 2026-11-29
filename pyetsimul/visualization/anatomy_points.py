@@ -63,8 +63,8 @@ def get_transformed_corneal_landmarks(eye: Eye) -> dict[str, Position3D]:
     """
     # Get local positions
     anterior_center_local = eye.cornea.center
-    posterior_center_local = eye.cornea.get_posterior_center()
-    apex_local = eye.cornea.get_apex_position()
+    posterior_center_local = eye.cornea.posterior_center
+    apex_local = eye.cornea.apex_position
 
     landmarks = {}
 

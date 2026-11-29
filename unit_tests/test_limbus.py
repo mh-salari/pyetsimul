@@ -10,7 +10,7 @@ from pyetsimul.core.eye_model import EyeModel, get_eye_model
 
 def surface_depth_at_limbus(eye: Eye) -> float:
     """Depth behind the apex at which the anterior surface is limbus_diameter wide, found by ray intersection."""
-    apex = eye.cornea.get_apex_position()
+    apex = eye.cornea.apex_position
     half_width = eye.cornea.limbus_diameter / 2.0
     origin = np.array([[apex.x + half_width, apex.y, apex.z - 5.0]])
     points, _meets = eye.cornea.anterior_surface().intersect(origin, np.array([[0.0, 0.0, 1.0]]))
@@ -21,7 +21,7 @@ def surface_depth_at_limbus(eye: Eye) -> float:
 def test_limbus_depth_lies_on_the_anterior_surface(model: EyeModel) -> None:
     """At the limbus depth, the anterior surface is exactly limbus_diameter wide."""
     eye = Eye(model=model)
-    assert eye.cornea.get_corneal_depth() == pytest.approx(surface_depth_at_limbus(eye), abs=1e-9)
+    assert eye.cornea.corneal_depth == pytest.approx(surface_depth_at_limbus(eye), abs=1e-9)
 
 
 def test_default_limbus_diameter() -> None:
@@ -32,9 +32,9 @@ def test_default_limbus_diameter() -> None:
 
 def test_et_simul_limbus_depth() -> None:
     """The et_simul eye model keeps the limbus 3.54 mm behind the apex, scaled with the corneal radius."""
-    assert get_eye_model("et_simul").cornea.get_corneal_depth() == pytest.approx(3.54)
+    assert get_eye_model("et_simul").cornea.corneal_depth == pytest.approx(3.54)
     scaled = get_eye_model("et_simul").with_parameter("cornea.anterior_radius", 9.0)
-    assert scaled.cornea.get_corneal_depth() == pytest.approx(3.54 * 9.0 / 7.98)
+    assert scaled.cornea.corneal_depth == pytest.approx(3.54 * 9.0 / 7.98)
 
 
 @pytest.mark.parametrize(
@@ -44,7 +44,7 @@ def test_et_simul_limbus_depth() -> None:
 def test_diameter_at_depth_places_the_limbus_at_that_depth(cornea: ConicCornea | SphericalCornea) -> None:
     """Setting limbus_diameter to diameter_at_depth(d) puts the limbus d mm behind the apex."""
     cornea.limbus_diameter = cornea.diameter_at_depth(2.5)
-    assert cornea.get_corneal_depth() == pytest.approx(2.5)
+    assert cornea.corneal_depth == pytest.approx(2.5)
 
 
 def test_limbus_wider_than_the_cornea_raises() -> None:

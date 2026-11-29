@@ -82,14 +82,14 @@ def _dual_forward_inverse(conic: bool) -> None:
         c = ConicCornea()
         c.place_in_eye(24.75)
         ant = ConicSurface(_xyz(c.center), c.anterior_radius, c.anterior_k)
-        post = ConicSurface(_xyz(c.get_posterior_center()), c.posterior_radius, c.posterior_k)
+        post = ConicSurface(_xyz(c.posterior_center), c.posterior_radius, c.posterior_k)
     else:
         c = SphericalCornea()
         c.place_in_eye(24.75)
         ant = SphereSurface(_xyz(c.center), c.anterior_radius)
-        post = SphereSurface(_xyz(c.get_posterior_center()), c.posterior_radius)
+        post = SphereSurface(_xyz(c.posterior_center), c.posterior_radius)
 
-    pupil_z = c.get_apex_position().z + EyeAnatomyDefaults.ANTERIOR_CHAMBER_DEPTH  # the pupil plane, in the aqueous
+    pupil_z = c.apex_position.z + EyeAnatomyDefaults.ANTERIOR_CHAMBER_DEPTH  # the pupil plane, in the aqueous
     stack = [(post, N_CORNEA), (ant, N_AIR)]  # object side out: aqueous -> posterior -> cornea -> anterior -> air
     rng = np.random.default_rng(1)
     checked = 0

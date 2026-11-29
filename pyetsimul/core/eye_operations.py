@@ -248,7 +248,7 @@ def _blended_center_origin(eye: "Eye", gaze_direction: np.ndarray) -> Callable[[
     rest = np.asarray(eye.rest_orientation, dtype=float)
     # Apex depth below the origin: ~axial_length/2 under "center", ~0 under "apex" (origin = apex);
     # offset.z = depth - apex_to_center keeps the pivot depth mm behind the apex under either convention.
-    apex_to_center = abs(eye.cornea.get_apex_position().z)
+    apex_to_center = abs(eye.cornea.apex_position.z)
     horizontal_fraction = _horizontal_fraction(eye, gaze_direction)
     gaze_rest = rest.T @ np.asarray(gaze_direction, dtype=float)
     depth = eye.model.rotation_center.depth_for(horizontal_fraction, gaze_rest[1])  # gaze_rest[1] >= 0 up, < 0 down
@@ -271,7 +271,7 @@ def _fick_origin(eye: "Eye") -> Callable[[np.ndarray], np.ndarray]:
     """
     placement = np.array([eye.placement.x, eye.placement.y, eye.placement.z], dtype=float)
     rest = np.asarray(eye.rest_orientation, dtype=float)
-    apex_to_center = abs(eye.cornea.get_apex_position().z)
+    apex_to_center = abs(eye.cornea.apex_position.z)
     rc = eye.model.rotation_center
     c_azi = eye._azimuth_rotation_center_local()
     identity = np.eye(3)

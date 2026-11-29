@@ -98,7 +98,7 @@ def plot_eye_cross_section(
     cornea = eye.cornea
     radius = cornea.anterior_radius
     k = getattr(cornea, "anterior_k", None) or 0.0
-    apex_z = cornea.get_apex_position().z
+    apex_z = cornea.apex_position.z
     axial = eye.model.axial_length
 
     def depth(z: float) -> float:
@@ -119,7 +119,7 @@ def plot_eye_cross_section(
     # temporal is phi = 0 in the cornea's own frame for the right eye and phi = pi for the left. The globe is the
     # circle through the two limbus edges and the retina (one axial length back on the optical axis), so its
     # anterior pole sits behind the apex, the cornea protrudes, and the two join.
-    limbus_depth = cornea.get_corneal_depth()
+    limbus_depth = cornea.corneal_depth
     limbus_r = np.sqrt(max(0.0, 2 * radius * limbus_depth - (1 + k) * limbus_depth**2))
     if 1 + k > 0:
         limbus_r = min(limbus_r, 0.999 * radius / np.sqrt(1 + k))  # stay within the conic's valid radius
@@ -133,7 +133,7 @@ def plot_eye_cross_section(
     ax.plot(*_turn(_conic_sag(r, radius, k), r, tilt, radius), color=color["cornea"], lw=2.0)
     if cornea.use_posterior_surface:  # back of the cornea (two-surface models only)
         pr, pk = cornea.posterior_radius, getattr(cornea, "posterior_k", 0.0) or 0.0
-        pa = depth(cornea.get_posterior_center().z - pr / (1 + pk))
+        pa = depth(cornea.posterior_center.z - pr / (1 + pk))
         rp = np.linspace(-limbus_r * 0.85, limbus_r * 0.85, 200)
         ax.plot(*_turn(pa + _conic_sag(rp, pr, pk), rp, tilt, radius), color=color["posterior_cornea"], lw=1.2, ls=":")
         ax.annotate(

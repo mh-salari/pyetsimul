@@ -15,7 +15,7 @@ def _xyz(position: Position3D) -> np.ndarray:
 
 def _apex_to_center(eye: Eye) -> float:
     """Current model rotation-center depth: corneal apex to globe center (mm)."""
-    return abs(eye.cornea.get_apex_position().z)
+    return abs(eye.cornea.apex_position.z)
 
 
 def test_depth_for_blends_linearly() -> None:

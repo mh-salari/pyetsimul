@@ -21,7 +21,7 @@ def cornea_of(cornea_class: type[Cornea]) -> Cornea:
 
 def crossing(cornea: Cornea, surface: Surface, x: float, y: float) -> np.ndarray:
     """Where a ray parallel to the axis of the cornea, at (x, y) beside it, meets a surface of the cornea."""
-    apex = cornea.get_apex_position()
+    apex = cornea.apex_position
     points, meets = surface.intersect(np.array([[apex.x + x, apex.y + y, apex.z - 100.0]]), TOWARD_THE_EYE)
     assert meets[0]
     return points[0]
@@ -33,7 +33,7 @@ def test_anterior_surface_has_its_apex_at_the_apex_of_the_cornea(cornea_class: t
     cornea = cornea_of(cornea_class)
     surface = cornea.anterior_surface()
     point = crossing(cornea, surface, 0.0, 0.0)
-    assert point[2] == pytest.approx(cornea.get_apex_position().z, abs=1e-9)
+    assert point[2] == pytest.approx(cornea.apex_position.z, abs=1e-9)
     npt.assert_allclose(surface.normal(point[None, :])[0], [0.0, 0.0, -1.0], atol=1e-9)
 
 
@@ -43,7 +43,7 @@ def test_posterior_surface_lies_one_thickness_behind_the_apex(cornea_class: type
     cornea = cornea_of(cornea_class)
     surface = cornea.posterior_surface()
     point = crossing(cornea, surface, 0.0, 0.0)
-    assert point[2] == pytest.approx(cornea.get_apex_position().z + cornea.thickness, abs=1e-9)
+    assert point[2] == pytest.approx(cornea.apex_position.z + cornea.thickness, abs=1e-9)
     npt.assert_allclose(surface.normal(point[None, :])[0], [0.0, 0.0, -1.0], atol=1e-9)
 
 

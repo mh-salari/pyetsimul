@@ -129,7 +129,7 @@ class EyeModel:
             )
         if not isinstance(self.cornea_tilt, CornealTilt):
             raise TypeError(f"cornea_tilt must be a CornealTilt, got {type(self.cornea_tilt).__name__}.")
-        depth = self.anterior_chamber_depth * self.cornea.get_scale_factor()
+        depth = self.anterior_chamber_depth * self.cornea.scale_factor
         if not self.cornea.thickness < depth < self.axial_length:
             raise ValueError(
                 f"anterior_chamber_depth must place the pupil behind the back of the cornea ({self.cornea.thickness} mm) "

@@ -56,7 +56,7 @@ def _rotation_centers_world(eye: Eye) -> list[tuple[str, np.ndarray]]:
         return [("Rotation Center", np.array([horizontal.x, horizontal.y, horizontal.z], dtype=float))]
 
     # The vertical center, placed the way the horizontal one is: its depth is given from the corneal apex.
-    apex_to_origin = abs(eye.cornea.get_apex_position().z)
+    apex_to_origin = abs(eye.cornea.apex_position.z)
     vertical_local = np.array(
         [0.0, rotation_center.vertical_superior_mm, rotation_center.vertical_depth_mm - apex_to_origin], dtype=float
     )

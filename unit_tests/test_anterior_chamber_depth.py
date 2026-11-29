@@ -8,7 +8,7 @@ from pyetsimul.core.eye_model import EyeModel, get_eye_model
 
 def pupil_depth(eye: Eye) -> float:
     """Depth of the pupil center behind the corneal apex, in mm."""
-    return eye.pupil.pos_pupil.z - eye.cornea.get_apex_position().z
+    return eye.pupil.pos_pupil.z - eye.cornea.apex_position.z
 
 
 def test_default_pupil_depth() -> None:
@@ -20,7 +20,7 @@ def test_anterior_chamber_depth_moves_only_the_pupil() -> None:
     """Setting the anterior chamber depth moves the pupil and keeps the limbus depth of the cornea."""
     eye = Eye(model=EyeModel(anterior_chamber_depth=3.0))
     assert pupil_depth(eye) == pytest.approx(3.0)
-    assert eye.cornea.get_corneal_depth() == pytest.approx(Eye().cornea.get_corneal_depth())
+    assert eye.cornea.corneal_depth == pytest.approx(Eye().cornea.corneal_depth)
 
 
 def test_et_simul_pupil_depth_scales_with_corneal_radius() -> None:

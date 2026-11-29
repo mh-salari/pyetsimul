@@ -113,7 +113,7 @@ def _anterior_cap_world(eye: Eye) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     radius = eye.cornea.anterior_radius
     k = eye.cornea.anterior_k if isinstance(eye.cornea, ConicCornea) else 0.0
-    apex = eye.cornea.get_apex_position()
+    apex = eye.cornea.apex_position
 
     phi = np.linspace(0.0, 2.0 * np.pi, CORNEA_SURFACE_STEPS)
     rho = np.outer(eye.cornea.limbus_ring_radius(phi), np.linspace(0.0, 1.0, CORNEA_SURFACE_STEPS))

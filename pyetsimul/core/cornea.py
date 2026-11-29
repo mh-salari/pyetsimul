@@ -257,8 +257,8 @@ class Cornea(ABC):
         """The 4x4 transformation from the cornea's own frame to eye-local coordinates.
 
         It is the tilt of the corneal surfaces about the center of curvature of the anterior surface, and the
-        identity for a cornea on the eye axis. The cornea's positions (``center``, ``get_posterior_center``,
-        ``get_apex_position``) are in its own frame.
+        identity for a cornea on the eye axis. The cornea's positions (``center``, ``posterior_center``,
+        ``apex_position``) are in its own frame.
         """
         trans = np.eye(4)
         if self._tilt_active():
@@ -274,7 +274,7 @@ class Cornea(ABC):
         Its coordinates are also those of the point where the eye axis meets the untilted cornea, in eye-local
         coordinates.
         """
-        apex = self.get_apex_position()
+        apex = self.apex_position
         return np.array([apex.x, apex.y, apex.z])
 
     def _axis_array(self) -> np.ndarray:
@@ -366,7 +366,7 @@ class Cornea(ABC):
         corneal surfaces does not move the limbus.
         """
         axis = self._axis_array()
-        return self._apex_array() + self.get_corneal_depth() * axis, axis
+        return self._apex_array() + self.corneal_depth * axis, axis
 
     def _limbus_plane_in_own_frame(self) -> tuple[float, np.ndarray]:
         """Depth behind the apex at which the limbus plane crosses the cornea's axis, and its inward normal.
@@ -532,10 +532,10 @@ class Cornea(ABC):
             ["Posterior radius (mm)", f"{self.posterior_radius:.3f}"],
             ["Refractive index", f"{self.refractive_index:.3f}"],
             ["Thickness (mm)", f"{self.thickness:.3f}"],
-            ["Corneal depth (mm)", f"{self.get_corneal_depth():.3f}"],
+            ["Corneal depth (mm)", f"{self.corneal_depth:.3f}"],
         ]
         if center is not None:
-            apex = self.get_apex_position()
+            apex = self.apex_position
             data.append(["Apex position (x,y,z) mm", f"({apex.x:.3f}, {apex.y:.3f}, {apex.z:.3f})"])
         data.extend(self._shape_rows())
 
@@ -581,7 +581,8 @@ class SphericalCornea(Cornea):
 
         """
         super().__post_init__(center_init)
-        self.get_corneal_depth()  # a limbus that does not fit on the sphere raises here rather than on first use
+        # A limbus that does not fit on the sphere raises here rather than on first use.
+        _limbus_depth(self.anterior_radius, 0.0, self.limbus_diameter)
 
     @property
     def limbus_diameter(self) -> float:
@@ -590,13 +591,13 @@ class SphericalCornea(Cornea):
         The limbus is where the cornea ends. A reflection or refraction point counts as on the cornea only
         inside it.
         """
-        return self.get_scale_factor() * self._limbus_diameter_default
+        return self.scale_factor * self._limbus_diameter_default
 
     @limbus_diameter.setter
     def limbus_diameter(self, value: float) -> None:
         """Set the limbus diameter in mm."""
         # The diameter is the reference diameter times the scale factor.
-        self._limbus_diameter_default = value / self.get_scale_factor()
+        self._limbus_diameter_default = value / self.scale_factor
 
     @property
     def cornea_type(self) -> str:
@@ -614,7 +615,7 @@ class SphericalCornea(Cornea):
             Posterior corneal radius in mm (scaled from reference)
 
         """
-        scale = self.get_scale_factor()
+        scale = self.scale_factor
         return scale * self._posterior_radius_default
 
     @property
@@ -624,15 +625,16 @@ class SphericalCornea(Cornea):
         The distance on the optical axis from the apex of the anterior surface to the apex of the
         posterior surface.
         """
-        return self.get_scale_factor() * self._thickness_default
+        return self.scale_factor * self._thickness_default
 
     @thickness.setter
     def thickness(self, value: float) -> None:
         """Set the central corneal thickness in mm; the radii of the two surfaces stay as they are."""
         # The thickness is the reference thickness times the scale factor.
-        self._thickness_default = value / self.get_scale_factor()
+        self._thickness_default = value / self.scale_factor
 
-    def get_posterior_center(self) -> Position3D:
+    @property
+    def posterior_center(self) -> Position3D:
         """The center of curvature of the posterior surface, in the cornea's own frame, from the thickness."""
         thickness_term = self.anterior_radius - self.posterior_radius - self.thickness
         return Position3D(self.center.x, self.center.y, self.center.z - thickness_term)
@@ -653,7 +655,7 @@ class SphericalCornea(Cornea):
         if self.placement_convention == "center":
             # Curvature center at a radius-scaled depth (axial_length - 2*CENTER_TO_ROTATION) in front
             # of the origin; the apex, one radius further forward, therefore moves with the radius.
-            scale = self.get_scale_factor()
+            scale = self.scale_factor
             cornea_z_offset = axial_length - 2.0 * self._cornea_center_to_rotation_center_default
             return Position3D(0, 0, -scale * cornea_z_offset)
         if self.placement_convention == "apex":
@@ -664,32 +666,24 @@ class SphericalCornea(Cornea):
             return Position3D(0, 0, apex_z + self.anterior_radius)
         raise ValueError(f"Unknown cornea placement convention: {self.placement_convention!r}")
 
-    def get_apex_position(self) -> Position3D:
-        """Calculate the apex position for spherical cornea.
-
-        For spherical cornea, apex is at center + [0, 0, -radius, 0]
-
-        Returns:
-            Corneal apex position
-
-        """
+    @property
+    def apex_position(self) -> Position3D:
+        """The apex of the anterior sphere, one radius in front of its center, in the cornea's own frame."""
         return Position3D(self.center.x, self.center.y, self.center.z - self.anterior_radius)
 
-    def get_scale_factor(self) -> float:
+    @property
+    def scale_factor(self) -> float:
         """Proportional scaling factor for the eye's dimensions.
 
         With ``scale_with_radius`` the dimensions scale by the corneal radius (radius / reference
         radius); otherwise they are absolute and the factor is 1.
-
-        Returns:
-            Scale factor (dimensionless)
-
         """
         if not self.scale_with_radius:
             return 1.0
         return self.anterior_radius / self._r_cornea_default
 
-    def get_corneal_depth(self) -> float:
+    @property
+    def corneal_depth(self) -> float:
         """Depth of the limbus behind the anterior apex in mm: where the anterior sphere is limbus_diameter wide.
 
         Raises:
@@ -721,7 +715,7 @@ class SphericalCornea(Cornea):
 
     def posterior_surface(self) -> SphereSurface:
         """The posterior sphere, in the cornea's own frame."""
-        center = self.get_posterior_center()
+        center = self.posterior_center
         return SphereSurface(np.array([center.x, center.y, center.z]), self.posterior_radius)
 
 
@@ -772,7 +766,8 @@ class ConicCornea(Cornea):
     # cornea only inside it.
     limbus_diameter: float = CorneaDefaults.LIMBUS_DIAMETER
 
-    def get_posterior_center(self) -> Position3D:
+    @property
+    def posterior_center(self) -> Position3D:
         """The center of the posterior surface, in the cornea's own frame, from the conic geometry and thickness."""
         # Calculate anterior apex position relative to anterior center
         anterior_apex_offset = -self.anterior_radius / (1 + self.anterior_k)
@@ -793,21 +788,15 @@ class ConicCornea(Cornea):
 
         return Position3D(self.center.x, self.center.y, posterior_center_z)
 
-    def get_apex_position(self) -> Position3D:
-        """Calculate the apex position for conic cornea.
-
-        For conic cornea, apex is mathematically at z = -R/(1+k) from center.
-        This is the foremost point along the -Z axis.
-
-        Returns:
-            Corneal apex position
-
-        """
+    @property
+    def apex_position(self) -> Position3D:
+        """The apex of the anterior conic, R / (1 + k) in front of its center, in the cornea's own frame."""
         # Mathematical apex position: z = -R/(1+k) from center
         apex_z = -self.anterior_radius / (1 + self.anterior_k)
         return Position3D(self.center.x, self.center.y, self.center.z + apex_z)
 
-    def get_corneal_depth(self) -> float:
+    @property
+    def corneal_depth(self) -> float:
         """Depth of the limbus behind the anterior apex in mm: where the anterior surface is limbus_diameter wide.
 
         Raises:
@@ -833,15 +822,9 @@ class ConicCornea(Cornea):
         """
         return _anterior_diameter_at_depth(self.anterior_radius, self.anterior_k, depth)
 
-    def get_scale_factor(self) -> float:  # noqa: PLR6301
-        """Get scale factor for conic cornea.
-
-        Conic cornea uses absolute dimensions, so scale factor is always 1.0.
-
-        Returns:
-            Scale factor of 1.0 (no scaling)
-
-        """
+    @property
+    def scale_factor(self) -> float:
+        """The scale factor of a conic cornea, 1. Its dimensions are absolute."""
         return 1.0
 
     def calculate_center_position(self, axial_length: float) -> Position3D:
@@ -895,7 +878,8 @@ class ConicCornea(Cornea):
             warning(f"anterior (1+k) = {anterior_1_plus_k} ≤ 0 may cause numerical issues in conic calculations")
         if posterior_1_plus_k <= 0:
             warning(f"posterior (1+k) = {posterior_1_plus_k} ≤ 0 may cause numerical issues in conic calculations")
-        self.get_corneal_depth()  # a limbus that does not fit on the anterior surface raises here, not on first use
+        # A limbus that does not fit on the anterior surface raises here rather than on first use.
+        _limbus_depth(self.anterior_radius, self.anterior_k, self.limbus_diameter)
 
     @staticmethod
     def _anterior_lateral_coeffs() -> tuple[float, float, float]:
@@ -924,7 +908,7 @@ class ConicCornea(Cornea):
 
     def posterior_surface(self) -> ConicSurface:
         """The posterior conic, in the cornea's own frame."""
-        center = self.get_posterior_center()
+        center = self.posterior_center
         return ConicSurface(np.array([center.x, center.y, center.z]), self.posterior_radius, self.posterior_k)
 
 
