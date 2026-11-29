@@ -1,6 +1,7 @@
 """The original et_simul eye, reproducing the 2008 et_simul MATLAB reference."""
 
 from ..cornea import SphericalCornea
+from ..corneal_tilt import CornealTilt
 from ..eye_model import EyeModel, register_eye_model
 from ..off_axis_pupil import OffAxisPupilConfig
 from ..pupil_decentration import PupilDecentrationConfig
@@ -29,6 +30,8 @@ ET_SIMUL = EyeModel(
     axial_length=24.75,  # mm
     n_aqueous_humor=1.336,
     anterior_chamber_depth=3.54,  # mm, scaled with the corneal radius
+    # et_simul's eye_make.m keeps the cornea on the optical axis.
+    cornea_tilt=CornealTilt("optical_axis", 0.0, 0.0, 0.0, 0.0),
     fovea_displacement=True,
     fovea_alpha_deg=6.0,  # horizontal kappa
     fovea_beta_deg=2.0,  # vertical kappa

@@ -5,7 +5,6 @@ Defines abstract and concrete cornea models (spherical, conic, toric) for anatom
 
 from abc import ABC, abstractmethod
 from dataclasses import InitVar, dataclass, field, fields
-from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -13,12 +12,8 @@ from pyetsimul.log import info, table, warning
 
 from ..geometry import intersections
 from ..optics import reflections, refraction_batch, refractions
-from ..types import Direction3D, IntersectionResult, Point3D, Position3D, Ray, TransformationMatrix, Vector3D
+from ..types import Direction3D, IntersectionResult, Point3D, Position3D, Ray, TransformationMatrix
 from .default_configs import CorneaDefaults
-
-if TYPE_CHECKING:
-    from .eye import Eye
-
 
 # ---------------------------------------------------------------------------
 # Width and depth of the anterior surface (a sphere is the conic with k = 0)
@@ -64,6 +59,43 @@ def _anterior_diameter_at_depth(radius: float, conic_k: float, depth: float) -> 
     return 2.0 * float(np.sqrt(2.0 * radius * depth - one_plus_k * depth**2))
 
 
+def _limbus_ring_radius(
+    radius: float, conic_k: float, depth: float, normal: np.ndarray, phi: np.ndarray
+) -> np.ndarray:
+    """Distance from the axis, in mm, at which a plane meets an anterior surface in each meridian ``phi``.
+
+    The surface is the conic with this apex radius and k, with its axis along +z into the eye from the apex. The
+    plane passes through the point ``depth`` mm behind the apex on the axis, with inward unit normal ``normal``;
+    ``phi`` is in radians from +x toward +y.
+
+    Raises:
+        ValueError: If the plane does not meet the surface in front of its widest point in every meridian.
+
+    """
+    tilt_deg = float(np.degrees(np.arccos(np.clip(normal[2], -1.0, 1.0))))
+    does_not_cut = ValueError(
+        f"A limbus plane turned {tilt_deg:.1f} degrees from the cornea's axis does not cut the anterior corneal "
+        "surface all the way round in front of its widest point."
+    )
+    if not (normal[2] > 0 and depth > 0):
+        raise does_not_cut
+    one_plus_k = 1.0 + conic_k
+    # Depth the plane gains per mm away from the axis in each meridian
+    slope = -(normal[0] * np.cos(phi) + normal[1] * np.sin(phi)) / normal[2]
+    # The plane's depth, depth + slope * rho, in the conic rho^2 + (1 + k) z^2 - 2 R z = 0 gives
+    # a * rho^2 + b * rho + c = 0. c < 0 because the point on the axis is inside the surface, so for a > 0 one root
+    # is positive. a <= 0 only for a hyperboloid whose asymptote is less steep than the plane: they never meet.
+    a = 1.0 + one_plus_k * slope**2
+    b = 2.0 * slope * (one_plus_k * depth - radius)
+    c = one_plus_k * depth**2 - 2.0 * radius * depth
+    if not np.all(a > 0):
+        raise does_not_cut
+    rho = (-b + np.sqrt(b**2 - 4.0 * a * c)) / (2.0 * a)
+    if one_plus_k > 0 and not np.all(depth + slope * rho < radius / one_plus_k):
+        raise does_not_cut
+    return rho
+
+
 @dataclass
 class Cornea(ABC):
     """Abstract base class for different corneal models.
@@ -98,6 +130,12 @@ class Cornea(ABC):
     # with the radius.
     placement_convention: str = "apex"
 
+    # Rotation of the corneal surfaces about the centre of curvature of the anterior surface, from the cornea's own
+    # frame to eye-local coordinates, or None for a cornea on the eye axis. The eye sets it from its model's corneal
+    # tilt. Both surfaces turn as a rigid body, so the rotation reorients the refraction of the pupil and the
+    # reflection of the glint. The centre of curvature stays on the eye axis, and the limbus does not move.
+    _rotation_matrix: np.ndarray | None = field(default=None, init=False, repr=False)
+
     def __post_init__(self, center_init: Position3D | None) -> None:
         """Initialize cornea center if provided."""
         if center_init is not None:
@@ -105,7 +143,10 @@ class Cornea(ABC):
 
     @property
     def center(self) -> Position3D:
-        """Get the cornea center position."""
+        """The center of curvature of the anterior surface, in the cornea's own frame.
+
+        ``trans`` takes it to eye-local coordinates, and ``Eye.cornea_trans`` to world coordinates.
+        """
         if self._center is None:
             raise ValueError("Center has not been initialized. Did you call setup_eye_geometry() already?")
         return self._center
@@ -160,33 +201,172 @@ class Cornea(ABC):
     def normal_at_posterior(self, point: Point3D) -> Direction3D:
         """Calculates the normal vector at a given point on the posterior corneal surface."""
 
-    def point_within_cornea(self, p: Position3D, eye: "Eye") -> bool:
-        """Tests whether a point lies within the cornea boundaries.
+    @abstractmethod
+    def _anterior_conic_k(self) -> float:
+        """Conic constant of the anterior surface, or of the conic it is built on; 0 for a sphere."""
 
-        Uses projection distance calculation to determine if point is within corneal depth.
+    # ---------------------------------------------------------------------------
+    # The cornea's own frame: its axis on the eye-local z-axis, as every surface solver assumes
+    # ---------------------------------------------------------------------------
 
-        Args:
-            p: Point to test in local eye coordinates
-            eye: Eye object containing apex position and cornea depth
+    def _set_rotation(self, rotation: np.ndarray | None) -> None:
+        """Turn the corneal surfaces about the centre of curvature of the anterior surface.
 
-        Returns:
-            bool: True if point lies within cornea boundaries, False otherwise
+        None keeps the cornea's axis on the eye axis. The eye sets this.
+
+        Raises:
+            ValueError: If the limbus plane does not cut the turned anterior surface all the way round in front of
+                its widest point. The rotation is then left as it was.
 
         """
-        # Calculate direction from apex to cornea center
-        apex_pos = eye.cornea.get_apex_position()
-        direction = Vector3D(self.center.x - apex_pos.x, self.center.y - apex_pos.y, self.center.z - apex_pos.z)
-        diff = Vector3D(p.x - apex_pos.x, p.y - apex_pos.y, p.z - apex_pos.z)
+        previous = self._rotation_matrix
+        self._rotation_matrix = None if rotation is None else np.array(rotation, dtype=float)
+        try:
+            depth_on_axis, normal = self._limbus_plane_in_own_frame()
+            # The deepest meridian of the ring is the one the normal leans away from; the plane must meet the
+            # surface there.
+            deepest_phi = np.array([np.arctan2(-normal[1], -normal[0])])
+            _limbus_ring_radius(self.anterior_radius, self._anterior_conic_k(), depth_on_axis, normal, deepest_phi)
+        except ValueError:
+            self._rotation_matrix = previous
+            raise
 
-        # Use dot product for projection distance calculation
-        projection_distance = diff.dot(direction) / direction.magnitude()
-        return projection_distance < eye.cornea.get_corneal_depth()
+    def _tilt_active(self) -> bool:
+        """True when the cornea is turned away from the eye's optical axis."""
+        return self._rotation_matrix is not None
 
-    @abstractmethod
+    def _rotation(self) -> np.ndarray:
+        """Rotation R from the cornea's own frame to eye-local coordinates, about the centre of curvature.
+
+        R.T maps eye-local into the cornea's own frame.
+        """
+        return self._rotation_matrix
+
+    @property
+    def trans(self) -> np.ndarray:
+        """The 4x4 transformation from the cornea's own frame to eye-local coordinates.
+
+        It is the tilt of the corneal surfaces about the centre of curvature of the anterior surface, and the
+        identity for a cornea on the eye axis. The cornea's positions (``center``, ``get_posterior_center``,
+        ``get_apex_position``) are in its own frame.
+        """
+        trans = np.eye(4)
+        if self._tilt_active():
+            rotation = self._rotation()
+            pivot = self._pivot_array()
+            trans[:3, :3] = rotation
+            trans[:3, 3] = pivot - rotation @ pivot
+        return trans
+
+    def _apex_array(self) -> np.ndarray:
+        """The anterior apex in the cornea's own frame.
+
+        Its coordinates are also those of the point where the eye axis meets the untilted cornea, in eye-local
+        coordinates.
+        """
+        apex = self.get_apex_position()
+        return np.array([apex.x, apex.y, apex.z])
+
+    def _axis_array(self) -> np.ndarray:
+        """Unit vector along the cornea's axis into the eye, in its own frame; in eye-local coordinates, the eye axis."""
+        axis = np.array([self.center.x, self.center.y, self.center.z]) - self._apex_array()
+        return axis / np.linalg.norm(axis)
+
+    def _pivot_array(self) -> np.ndarray:
+        """The centre of curvature of the anterior surface at its apex, which the tilt pivots about.
+
+        The glint of a light follows this point. It is the same point in the cornea's own frame and in eye-local
+        coordinates, so a tilt leaves it on the eye axis.
+        """
+        return self._apex_array() + self.anterior_radius * self._axis_array()
+
+    def _to_own_frame(self, points: np.ndarray) -> np.ndarray:
+        """Eye-local ``(N, 3)`` points in the cornea's own frame."""
+        if not self._tilt_active():
+            return points
+        pivot = self._pivot_array()
+        return (points - pivot) @ self._rotation() + pivot
+
+    def _from_own_frame(self, points: np.ndarray) -> np.ndarray:
+        """``(N, 3)`` points in the cornea's own frame, in eye-local coordinates."""
+        if not self._tilt_active():
+            return points
+        pivot = self._pivot_array()
+        return (points - pivot) @ self._rotation().T + pivot
+
+    # ---------------------------------------------------------------------------
+    # The limbus: a plane in eye-local coordinates that the tilt of the corneal surfaces does not move
+    # ---------------------------------------------------------------------------
+
+    def _limbus_plane(self) -> tuple[np.ndarray, np.ndarray]:
+        """The plane of the limbus, given by its centre and the direction it faces.
+
+        Returns the centre of the limbus and a vector of length 1 that is perpendicular to the plane and points
+        into the eye, both in eye-local coordinates. The centre lies on the eye axis, at the corneal depth behind
+        the point where the axis meets the untilted cornea. The plane faces along the eye axis. A tilt of the
+        corneal surfaces does not move the limbus.
+        """
+        axis = self._axis_array()
+        return self._apex_array() + self.get_corneal_depth() * axis, axis
+
+    def _limbus_plane_in_own_frame(self) -> tuple[float, np.ndarray]:
+        """Depth behind the apex at which the limbus plane crosses the cornea's axis, and its inward normal.
+
+        Both are in the cornea's own frame, where the anterior surface is a conic about the z-axis.
+        """
+        centre, normal = self._limbus_plane()
+        if self._tilt_active():
+            centre = self._to_own_frame(centre[np.newaxis])[0]
+            normal = self._rotation().T @ normal
+        along_axis = normal @ self._axis_array()
+        depth_on_axis = (centre - self._apex_array()) @ normal / along_axis if along_axis > 0 else np.nan
+        return float(depth_on_axis), normal
+
+    def limbus_ring_radius(self, phi: np.ndarray) -> np.ndarray:
+        """Distance from the cornea's axis to the limbus, in mm, in each meridian ``phi`` of the cornea's own frame.
+
+        ``phi`` is in radians from +x toward +y. The distance is measured on the conic the anterior surface is built
+        on, so a toric cornea is taken as its base conic.
+        """
+        depth_on_axis, normal = self._limbus_plane_in_own_frame()
+        return _limbus_ring_radius(
+            self.anterior_radius, self._anterior_conic_k(), depth_on_axis, normal, np.asarray(phi, float)
+        )
+
+    def points_within_cornea(self, points: np.ndarray) -> np.ndarray:
+        """Whether each of ``(N, 3)`` eye-local points lies in front of the limbus plane; returns an ``(N,)`` mask.
+
+        The plane is centred on the eye axis and faces along it. NaN rows (no refraction) are False.
+        """
+        centre, normal = self._limbus_plane()
+        return (np.asarray(points, dtype=float) - centre) @ normal < 0
+
+    def point_within_cornea(self, p: Position3D) -> bool:
+        """Whether an eye-local point lies in front of the limbus plane."""
+        return bool(self.points_within_cornea(np.array([[p.x, p.y, p.z]]))[0])
+
     def find_reflection(
         self, light_pos: Position3D, camera_pos: Position3D, eye_transform: TransformationMatrix
     ) -> Point3D | None:
-        """Finds position of a glint on the corneal surface."""
+        """Finds position of a glint on the corneal surface, in world coordinates.
+
+        The light and the camera are taken into the cornea's own frame, the glint is found there, and it is
+        returned to world coordinates.
+        """
+        to_local = np.linalg.inv(eye_transform)
+        light = (to_local @ np.array([light_pos.x, light_pos.y, light_pos.z, 1.0]))[:3]
+        camera = (to_local @ np.array([camera_pos.x, camera_pos.y, camera_pos.z, 1.0]))[:3]
+        light, camera = self._to_own_frame(np.array([light, camera]))
+        glint = self._find_reflection_own_frame(Position3D(*light), Position3D(*camera))
+        if glint is None:
+            return None
+        local = self._from_own_frame(np.array([[glint.x, glint.y, glint.z]]))[0]
+        world = eye_transform @ np.array([local[0], local[1], local[2], 1.0])
+        return Point3D(world[0], world[1], world[2])
+
+    @abstractmethod
+    def _find_reflection_own_frame(self, light: Position3D, camera: Position3D) -> Point3D | None:
+        """Glint on the corneal surface, with the light, the camera and the result in the cornea's own frame."""
 
     def find_refraction(
         self,
@@ -213,7 +393,6 @@ class Cornea(ABC):
             return None
         return Point3D(points[0, 0], points[0, 1], points[0, 2])
 
-    @abstractmethod
     def find_refraction_batch(
         self,
         camera_pos: Position3D,
@@ -223,7 +402,27 @@ class Cornea(ABC):
         eye_transform: TransformationMatrix,
         n_aqueous: float,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Corneal points where ``(N, 3)`` object points refract toward ``camera_pos``; returns (points, valid)."""
+        """Corneal points where ``(N, 3)`` object points refract toward ``camera_pos``; returns (points, valid).
+
+        Camera and objects are taken into the cornea's own frame, all points are solved together, and the
+        results are returned to world coordinates. Invalid rows hold NaN.
+        """
+        et = np.asarray(eye_transform)
+        inv = np.linalg.inv(et)
+        camera = (inv @ np.array([camera_pos.x, camera_pos.y, camera_pos.z, 1.0]))[:3]
+        objects = (np.column_stack([object_points, np.ones(len(object_points))]) @ inv.T)[:, :3]
+        local_points, valid = self._find_refraction_batch_own_frame(
+            self._to_own_frame(camera[None, :])[0], self._to_own_frame(objects), n_outside, n_cornea, n_aqueous
+        )
+        local_points = self._from_own_frame(local_points)
+        world = (np.column_stack([local_points, np.ones(len(local_points))]) @ et.T)[:, :3]
+        return np.where(valid[:, None], world, np.nan), valid
+
+    @abstractmethod
+    def _find_refraction_batch_own_frame(
+        self, camera: np.ndarray, objects: np.ndarray, n_outside: float, n_cornea: float, n_aqueous: float
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Corneal points where ``(N, 3)`` objects refract toward the camera, all in the cornea's own frame."""
 
     def refract_ray_inward(self, ray: Ray, n_outside: float, n_cornea: float, n_aqueous: float) -> Ray | None:
         """Trace a ray arriving from the air inward through the cornea.
@@ -231,7 +430,7 @@ class Cornea(ABC):
         Inverse of find_refraction: a ray is followed from outside the eye, refracted at the anterior
         surface (air -> cornea) and, when use_posterior_surface is enabled, again at the posterior surface
         (cornea -> aqueous). The returned ray continues in the medium behind the last refracting surface.
-        Works in eye-local coordinates, where the conic axis is aligned with the Z-axis.
+        The ray is traced in the cornea's own frame.
 
         Args:
             ray: Incoming ray in eye-local coordinates, with its origin outside the eye.
@@ -243,6 +442,23 @@ class Cornea(ABC):
             Refracted ray in eye-local coordinates, or None if the ray does not pass through.
 
         """
+        origin = self._to_own_frame(np.array([[ray.origin.x, ray.origin.y, ray.origin.z]], dtype=float))[0]
+        direction = np.array([ray.direction.x, ray.direction.y, ray.direction.z], dtype=float)
+        if self._tilt_active():
+            direction @= self._rotation()
+        refracted = self._refract_ray_inward_own_frame(
+            Ray(origin=Point3D(*origin), direction=Direction3D(*direction)), n_outside, n_cornea, n_aqueous
+        )
+        if refracted is None or not self._tilt_active():
+            return refracted
+        point = self._from_own_frame(np.array([[refracted.origin.x, refracted.origin.y, refracted.origin.z]]))[0]
+        out = np.array([refracted.direction.x, refracted.direction.y, refracted.direction.z]) @ self._rotation().T
+        return Ray(origin=Point3D(*point), direction=Direction3D(*out))
+
+    def _refract_ray_inward_own_frame(
+        self, ray: Ray, n_outside: float, n_cornea: float, n_aqueous: float
+    ) -> Ray | None:
+        """Trace a ray inward through the anterior and posterior surfaces, in the cornea's own frame."""
         anterior_hit = self.intersect(ray)
         if anterior_hit is None or not anterior_hit.intersects:
             return None
@@ -404,7 +620,7 @@ class SphericalCornea(Cornea):
         self._thickness_default = value / self.get_scale_factor()
 
     def get_posterior_center(self) -> Position3D:
-        """Calculate the center of the posterior surface based on thickness."""
+        """The center of curvature of the posterior surface, in the cornea's own frame, from the thickness."""
         thickness_term = self.anterior_radius - self.posterior_radius - self.thickness
         return Position3D(self.center.x, self.center.y, self.center.z - thickness_term)
 
@@ -469,6 +685,10 @@ class SphericalCornea(Cornea):
         """
         return _limbus_depth(self.anterior_radius, 0.0, self.limbus_diameter)
 
+    def _anterior_conic_k(self) -> float:  # noqa: PLR6301
+        """Conic constant of the anterior sphere, 0."""
+        return 0.0
+
     def diameter_at_depth(self, depth: float) -> float:
         """Diameter of the anterior sphere ``depth`` mm behind the apex, in mm.
 
@@ -532,45 +752,30 @@ class SphericalCornea(Cornea):
         center = self.get_posterior_center()
         return Direction3D(point.x - center.x, point.y - center.y, point.z - center.z).normalize()
 
-    def find_reflection(
-        self, light_pos: Position3D, camera_pos: Position3D, eye_transform: TransformationMatrix
-    ) -> Point3D | None:
-        """Finds position of a glint on the spherical corneal surface."""
-        world_center_homogeneous = eye_transform @ np.array(self.center)
-        world_center = Position3D.from_array(world_center_homogeneous)
-        return reflections.find_reflection_sphere(light_pos, camera_pos, world_center, self.anterior_radius)
+    def _find_reflection_own_frame(self, light: Position3D, camera: Position3D) -> Point3D | None:
+        """Glint on the anterior sphere."""
+        return reflections.find_reflection_sphere(light, camera, self.center, self.anterior_radius)
 
-    def find_refraction_batch(
-        self,
-        camera_pos: Position3D,
-        object_points: np.ndarray,
-        n_outside: float,
-        n_cornea: float,
-        eye_transform: TransformationMatrix,
-        n_aqueous: float,
+    def _find_refraction_batch_own_frame(
+        self, camera: np.ndarray, objects: np.ndarray, n_outside: float, n_cornea: float, n_aqueous: float
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Corneal points where ``(N, 3)`` object points refract toward the camera; returns (points, valid).
-
-        Spherical surfaces are searched in world coordinates; invalid rows hold NaN.
-        """
-        et = np.asarray(eye_transform)
-        camera = np.array([camera_pos.x, camera_pos.y, camera_pos.z])
-        world_center = (et @ np.array(self.center))[:3]
+        """Corneal points where ``(N, 3)`` objects refract toward the camera, through one or both spheres."""
+        center = np.array([self.center.x, self.center.y, self.center.z])
         if self.use_posterior_surface:
-            world_posterior = (et @ np.array(self.get_posterior_center()))[:3]
+            posterior = self.get_posterior_center()
             return refraction_batch.find_refraction_dual_sphere_batch(
                 camera,
-                object_points,
-                world_center,
+                objects,
+                center,
                 self.anterior_radius,
-                world_posterior,
+                np.array([posterior.x, posterior.y, posterior.z]),
                 self.posterior_radius,
                 n_outside,
                 n_cornea,
                 n_aqueous,
             )
         return refraction_batch.find_refraction_sphere_batch(
-            camera, object_points, world_center, self.anterior_radius, n_outside, n_cornea
+            camera, objects, center, self.anterior_radius, n_outside, n_cornea
         )
 
 
@@ -621,17 +826,8 @@ class ConicCornea(Cornea):
     # cornea only inside it, and the eyelid meets the eye there.
     limbus_diameter: float = CorneaDefaults.LIMBUS_DIAMETER
 
-    # Static tilt of the corneal surface relative to the eye optical axis, in degrees, pivoting about the apex.
-    # tilt_x_deg rotates the corneal axis about the eye-local x-axis (a vertical tilt: the cornea points up/down);
-    # tilt_y_deg rotates about the y-axis (a horizontal tilt). 0 = the corneal axis is aligned with the eye axis.
-    # Models corneal misalignment (Navarro et al. 2013, "rotated about three meridians"; Atchison & Smith, Optics
-    # of the Human Eye, 2nd ed.). The whole cornea (anterior and posterior surfaces) tilts as a rigid body, so it
-    # reorients both the refraction of the pupil and the reflection of the glint.
-    tilt_x_deg: float = 0.0
-    tilt_y_deg: float = 0.0
-
     def get_posterior_center(self) -> Position3D:
-        """Calculate the center of the posterior surface based on conic geometry and thickness."""
+        """The center of the posterior surface, in the cornea's own frame, from the conic geometry and thickness."""
         # Calculate anterior apex position relative to anterior center
         anterior_apex_offset = -self.anterior_radius / (1 + self.anterior_k)
 
@@ -673,6 +869,10 @@ class ConicCornea(Cornea):
 
         """
         return _limbus_depth(self.anterior_radius, self.anterior_k, self.limbus_diameter)
+
+    def _anterior_conic_k(self) -> float:
+        """Conic constant of the anterior surface, or of the conic a toric surface is built on."""
+        return self.anterior_k
 
     def diameter_at_depth(self, depth: float) -> float:
         """Diameter of the anterior surface ``depth`` mm behind the apex, in mm.
@@ -813,64 +1013,15 @@ class ConicCornea(Cornea):
         """
         return 1.0, 1.0, 0.0
 
-    def _tilt_active(self) -> bool:
-        """True when the corneal surface is tilted relative to the eye axis."""
-        return bool(self.tilt_x_deg or self.tilt_y_deg)
+    def _find_reflection_own_frame(self, light: Position3D, camera: Position3D) -> Point3D | None:
+        """Glint on the outermost surface: the tear surface with a tear film, else the anterior one.
 
-    def _tilt_rotation(self) -> np.ndarray:
-        """Rotation R mapping the (un-tilted) cornea frame to eye-local; R.T maps eye-local into the cornea frame.
-
-        The corneal axis is tilted by tilt_x_deg about the eye-local x-axis and tilt_y_deg about the y-axis. Both
-        the reflection and the refraction solvers assume the conic axis is the eye-local Z-axis, so a tilt is
-        applied by rotating the light/camera/object points into the un-tilted cornea frame (about the apex,
-        through which the conic axis passes), solving, and rotating the result back.
+        The reflection solver works on that surface, toric when the lateral coefficients are not symmetric.
         """
-        ax, ay = np.radians(self.tilt_x_deg), np.radians(self.tilt_y_deg)
-        rx = np.array([[1.0, 0.0, 0.0], [0.0, np.cos(ax), -np.sin(ax)], [0.0, np.sin(ax), np.cos(ax)]])
-        ry = np.array([[np.cos(ay), 0.0, np.sin(ay)], [0.0, 1.0, 0.0], [-np.sin(ay), 0.0, np.cos(ay)]])
-        return rx @ ry
-
-    def find_reflection(
-        self, light_pos: Position3D, camera_pos: Position3D, eye_transform: TransformationMatrix
-    ) -> Point3D | None:
-        """Finds position of a glint on the outermost surface: the tear surface with a tear film, else the anterior one.
-
-        Transforms light and camera positions into eye-local coordinates where
-        the conic axis is aligned with the Z-axis, runs the reflection solver on
-        the outermost surface (toric when the lateral coefficients are not symmetric),
-        then transforms the result back to world coordinates.
-        """
-        inv_transform = np.linalg.inv(eye_transform)
-        local_light = Position3D.from_array(inv_transform @ np.array([light_pos.x, light_pos.y, light_pos.z, 1.0]))
-        local_camera = Position3D.from_array(inv_transform @ np.array([camera_pos.x, camera_pos.y, camera_pos.z, 1.0]))
-
-        if self._tilt_active():
-            rot = self._tilt_rotation()
-            apex = np.array([self.get_apex_position().x, self.get_apex_position().y, self.get_apex_position().z])
-            local_light = Position3D(*((np.array([local_light.x, local_light.y, local_light.z]) - apex) @ rot + apex))
-            local_camera = Position3D(
-                *((np.array([local_camera.x, local_camera.y, local_camera.z]) - apex) @ rot + apex)
-            )
-
         axx, ayy, axy = self._anterior_lateral_coeffs()
-        local_glint = reflections.find_reflection_conic(
-            local_light,
-            local_camera,
-            self._outer_surface_center(),
-            self.anterior_radius,
-            self.anterior_k,
-            axx,
-            ayy,
-            axy,
+        return reflections.find_reflection_conic(
+            light, camera, self._outer_surface_center(), self.anterior_radius, self.anterior_k, axx, ayy, axy
         )
-        if local_glint is None:
-            return None
-
-        if self._tilt_active():
-            local_glint = Point3D(*((np.array([local_glint.x, local_glint.y, local_glint.z]) - apex) @ rot.T + apex))
-
-        world_glint = eye_transform @ np.array([local_glint.x, local_glint.y, local_glint.z, 1.0])
-        return Point3D(world_glint[0], world_glint[1], world_glint[2])
 
     def _outer_surface_center(self) -> Position3D:
         """Centre of the outermost surface, the one light reflects off for the glint.
@@ -907,75 +1058,31 @@ class ConicCornea(Cornea):
             ((tear_center, *anterior_shape), n_outside),
         ], n_aqueous
 
-    def refract_ray_inward(self, ray: Ray, n_outside: float, n_cornea: float, n_aqueous: float) -> Ray | None:
-        """Trace a ray arriving from the air inward through the cornea.
-
-        Inverse of find_refraction_batch: the ray crosses the same surfaces in the opposite order (the tear
-        film if there is one, the anterior surface with its toric shape, and the posterior surface if it is
-        used), in the frame of a tilted cornea. The returned ray continues in the medium behind the last
-        surface, in eye-local coordinates.
-        """
+    def _refract_ray_inward_own_frame(
+        self, ray: Ray, n_outside: float, n_cornea: float, n_aqueous: float
+    ) -> Ray | None:
+        """Trace a ray inward through every refracting surface (and the tear film when used), in the own frame."""
         origin = np.array([ray.origin.x, ray.origin.y, ray.origin.z], dtype=float)
         direction = np.array([ray.direction.x, ray.direction.y, ray.direction.z], dtype=float)
         stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
-        if not self._tilt_active():
-            points, directions, valid = refraction_batch.refract_rays_inward(
-                origin[None, :], direction[None, :], stack, n_start
-            )
-            if not valid[0]:
-                return None
-            return Ray(origin=Point3D(*points[0]), direction=Direction3D(*directions[0]))
-
-        # The surfaces are those of the un-tilted cornea: the ray is taken into that frame and back.
-        rot = self._tilt_rotation()
-        apex = np.array([self.get_apex_position().x, self.get_apex_position().y, self.get_apex_position().z])
         points, directions, valid = refraction_batch.refract_rays_inward(
-            ((origin - apex) @ rot + apex)[None, :], (direction @ rot)[None, :], stack, n_start
+            origin[None, :], direction[None, :], stack, n_start
         )
         if not valid[0]:
             return None
-        return Ray(
-            origin=Point3D(*((points[0] - apex) @ rot.T + apex)), direction=Direction3D(*(directions[0] @ rot.T))
-        )
+        return Ray(origin=Point3D(*points[0]), direction=Direction3D(*directions[0]))
 
-    def find_refraction_batch(
-        self,
-        camera_pos: Position3D,
-        object_points: np.ndarray,
-        n_outside: float,
-        n_cornea: float,
-        eye_transform: TransformationMatrix,
-        n_aqueous: float,
+    def _find_refraction_batch_own_frame(
+        self, camera: np.ndarray, objects: np.ndarray, n_outside: float, n_cornea: float, n_aqueous: float
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Corneal points where ``(N, 3)`` object points refract toward the camera; returns (points, valid).
-
-        Camera and objects are taken to eye-local coordinates (conic axis on Z), all points are solved
-        together, and the results are returned to world. Invalid rows hold NaN.
-        """
-        et = np.asarray(eye_transform)
-        inv = np.linalg.inv(et)
-        cam_local = (inv @ np.array([camera_pos.x, camera_pos.y, camera_pos.z, 1.0]))[:3]
-        homog = np.column_stack([object_points, np.ones(len(object_points))])
-        obj_local = (homog @ inv.T)[:, :3]
-        tilt = self._tilt_active()
-        if tilt:
-            rot = self._tilt_rotation()
-            apex = np.array([self.get_apex_position().x, self.get_apex_position().y, self.get_apex_position().z])
-            cam_local = (cam_local - apex) @ rot + apex
-            obj_local = (obj_local - apex) @ rot + apex
+        """Corneal points where ``(N, 3)`` objects refract toward the camera, through every refracting surface."""
         stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
         if self.use_posterior_surface:
-            local_points, valid = refraction_batch.find_refraction_stack_batch(cam_local, obj_local, stack, n_start)
-        else:
-            (center, radius, k, axx, ayy, axy), _n_in_front = stack[0]
-            local_points, valid = refraction_batch.find_refraction_conic_batch(
-                cam_local, obj_local, center, radius, k, n_outside, n_cornea, axx, ayy, axy
-            )
-        if tilt:
-            local_points = (local_points - apex) @ rot.T + apex
-        homog_out = np.column_stack([local_points, np.ones(len(local_points))])
-        world = (homog_out @ et.T)[:, :3]
-        return np.where(valid[:, None], world, np.nan), valid
+            return refraction_batch.find_refraction_stack_batch(camera, objects, stack, n_start)
+        (center, radius, k, axx, ayy, axy), _n_in_front = stack[0]
+        return refraction_batch.find_refraction_conic_batch(
+            camera, objects, center, radius, k, n_outside, n_cornea, axx, ayy, axy
+        )
 
 
 @dataclass

@@ -84,8 +84,7 @@ def look_at_target(eye: "Eye", target_position: Position3D, method: str = "visua
     elif method == "visual_axis" and eye.model.fovea_displacement:
         # Visual axis from the foveal displacement angles (alpha horizontal, signed by eye side; beta vertical).
         # It runs from the fovea through the eyeball centre.
-        alpha, beta = eye._signed_alpha_rad, np.radians(eye.model.fovea_beta_deg)
-        local_axis = np.array([-np.sin(alpha) * np.cos(beta), -np.sin(beta), -np.cos(alpha) * np.cos(beta)])
+        local_axis = eye._visual_axis_local()
         axis_point = axis_point_nearest_origin(np.array([0.0, 0.0, eye.eyeball_center_z], dtype=float), local_axis)
     else:
         # Optical axis is -Z in local coordinates and passes through the eye-local origin.

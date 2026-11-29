@@ -15,6 +15,7 @@ from pyetsimul.core import Camera, ConicCornea, Eye, Light
 from ..types import Position3D
 
 CORNEA_SURFACE_STEPS = 20  # grid points of the drawn corneal cap, radially and around the axis
+OPTICAL_AXIS_LENGTH = 20.0  # mm, length of the drawn optical axis from the eyeball centre
 
 
 def prepare_eye_data_for_plots(
@@ -99,27 +100,28 @@ def prepare_eye_data_for_plots(
 
 
 def _anterior_cap_world(eye: Eye) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Grid of points on the anterior corneal surface, from the apex to the corneal depth, in world coordinates.
+    """Grid of points on the anterior corneal surface, from the apex out to the limbus, in world coordinates.
 
-    The surface is the conic rho^2 + (1 + k) z^2 - 2 R z = 0 about the eye's axis, with z measured from the apex
-    into the eye and rho the distance from the axis; k = 0 gives the sphere. A toric cornea is drawn as the
-    conic it is built on, and a tilt of the cornea is not drawn; both are too small to show at this scale.
+    The surface is the conic rho^2 + (1 + k) z^2 - 2 R z = 0 about the cornea's own axis, with z measured from the
+    apex into the eye and rho the distance from the axis; k = 0 gives the sphere. In each meridian the grid ends at
+    the limbus, which lies at a different distance from the cornea's axis on each side when the cornea is tilted.
+    ``eye.cornea_trans`` takes the grid to the world, with the tilt of the cornea. A toric cornea is drawn as the
+    conic it is built on; the difference between its two meridians is too small to show at this scale.
     """
     radius = eye.cornea.anterior_radius
     k = eye.cornea.anterior_k if isinstance(eye.cornea, ConicCornea) else 0.0
-    depth = eye.cornea.get_corneal_depth()
     apex = eye.cornea.get_apex_position()
 
-    rho = np.linspace(0.0, np.sqrt(2.0 * radius * depth - (1.0 + k) * depth**2), CORNEA_SURFACE_STEPS)
     phi = np.linspace(0.0, 2.0 * np.pi, CORNEA_SURFACE_STEPS)
+    rho = np.outer(eye.cornea.limbus_ring_radius(phi), np.linspace(0.0, 1.0, CORNEA_SURFACE_STEPS))
     z = rho**2 / (radius + np.sqrt(radius**2 - (1.0 + k) * rho**2))
     local = np.stack([
-        apex.x + np.outer(np.cos(phi), rho),
-        apex.y + np.outer(np.sin(phi), rho),
-        apex.z + np.outer(np.ones_like(phi), z),
+        apex.x + np.cos(phi)[:, np.newaxis] * rho,
+        apex.y + np.sin(phi)[:, np.newaxis] * rho,
+        apex.z + z,
         np.ones((CORNEA_SURFACE_STEPS, CORNEA_SURFACE_STEPS)),
     ])
-    world = np.einsum("ij,jkl->ikl", np.asarray(eye.trans, dtype=float), local)
+    world = np.einsum("ij,jkl->ikl", eye.cornea_trans, local)
     return world[0], world[1], world[2]
 
 
@@ -137,8 +139,8 @@ def _prepare_single_eye_data(eye: Eye, look_at_target: Position3D) -> dict[str, 
     cornea_center = eye.cornea.center
     pupil_center = eye.pupil.pos_pupil
 
-    # Transform anatomical points to world coordinates
-    cornea_center_world = transform_point(cornea_center)
+    # Transform anatomical points to world coordinates; the cornea centre turns with the tilt of the cornea.
+    cornea_center_world = Position3D.from_array(eye.cornea_trans @ np.array(cornea_center))
     pupil_world = transform_point(pupil_center)
     # The visual axis runs from the fovea through the eyeball centre.
     fovea_world = transform_point(eye.fovea_position)
@@ -146,13 +148,13 @@ def _prepare_single_eye_data(eye: Eye, look_at_target: Position3D) -> dict[str, 
 
     cornea_surface_x, cornea_surface_y, cornea_surface_z = _anterior_cap_world(eye)
 
-    # Calculate optical axis
+    # The optical axis, drawn from the eyeball centre, which lies on it.
     optical_axis_direction_local = np.array([0, 0, -1, 0])  # negative z in homogeneous coordinates
     optical_axis_direction_world = transform_point(optical_axis_direction_local)
     optical_axis_end = Position3D(
-        cornea_center_world.x + optical_axis_direction_world.x * 20,
-        cornea_center_world.y + optical_axis_direction_world.y * 20,
-        cornea_center_world.z + optical_axis_direction_world.z * 20,
+        eyeball_center_world.x + optical_axis_direction_world.x * OPTICAL_AXIS_LENGTH,
+        eyeball_center_world.y + optical_axis_direction_world.y * OPTICAL_AXIS_LENGTH,
+        eyeball_center_world.z + optical_axis_direction_world.z * OPTICAL_AXIS_LENGTH,
     )
 
     return {

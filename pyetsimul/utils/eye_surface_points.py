@@ -15,7 +15,10 @@ if TYPE_CHECKING:
 def generate_corneal_surface_points(
     eye: "Eye", intersection_func: Callable, surface_type: str = "anterior", n_points: int = 50
 ) -> np.ndarray:
-    """Generate corneal surface points with proper eye transformation handling.
+    """Generate points on a corneal surface in world coordinates.
+
+    The points are built in the cornea's own frame and taken to the world with ``eye.cornea_trans``, so they
+    follow the tilt of the cornea.
 
     Args:
         eye: Eye object with cornea and transformation matrix
@@ -49,14 +52,14 @@ def generate_corneal_surface_points(
         # Convert to homogeneous coordinates (add w=1)
         local_homogeneous = np.column_stack([local_points, np.ones(len(local_points))])
         # Transform to world coordinates
-        world_homogeneous = (eye.trans @ local_homogeneous.T).T
+        world_homogeneous = (eye.cornea_trans @ local_homogeneous.T).T
         # Return only x,y,z coordinates
         return world_homogeneous[:, :3]
     return local_points
 
 
 def get_transformed_corneal_landmarks(eye: "Eye") -> dict[str, Position3D]:
-    """Get corneal landmark positions transformed to world coordinates.
+    """Get corneal landmark positions transformed to world coordinates, following the tilt of the cornea.
 
     Args:
         eye: Eye object with cornea and transformation matrix
@@ -79,7 +82,7 @@ def get_transformed_corneal_landmarks(eye: "Eye") -> dict[str, Position3D]:
         ("apex", apex_local),
     ]:
         pos_homogeneous = np.array([pos_local.x, pos_local.y, pos_local.z, 1.0])
-        pos_world_homogeneous = eye.trans @ pos_homogeneous
+        pos_world_homogeneous = eye.cornea_trans @ pos_homogeneous
         landmarks[name] = Position3D(pos_world_homogeneous[0], pos_world_homogeneous[1], pos_world_homogeneous[2])
 
     return landmarks

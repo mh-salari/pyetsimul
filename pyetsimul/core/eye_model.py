@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 
 from ..optics.pupil_imaging import MIN_ELLIPSE_POINTS
 from .cornea import ConicCornea, Cornea, SphericalCornea
+from .corneal_tilt import CornealTilt, navarro_2006_corneal_tilt
 from .default_configs import EyeAnatomyDefaults
 from .eye_operations import LOOK_AT_METHODS
 from .off_axis_pupil import OffAxisPupilConfig
@@ -43,6 +44,9 @@ class EyeModel:
     # Distance on the optical axis from the anterior corneal apex to the pupil plane (mm): the external anterior
     # chamber depth. With a cornea that has scale_with_radius, it scales with the corneal radius.
     anterior_chamber_depth: float = EyeAnatomyDefaults.ANTERIOR_CHAMBER_DEPTH
+    # Tilt of the cornea's axis from a reference axis of the eye, for each eye: by default the mean that Navarro,
+    # González & Hernández (2006) measured from the keratometric axis.
+    cornea_tilt: CornealTilt = field(default_factory=navarro_2006_corneal_tilt)
 
     # ---------------------------------------------------------------------------
     # Angle kappa (visual-axis offset from the optical axis; magnitudes, signed per eye side)
@@ -123,6 +127,8 @@ class EyeModel:
             raise ValueError(
                 f"n_aqueous_humor is a refractive index and must be at least 1, got {self.n_aqueous_humor}."
             )
+        if not isinstance(self.cornea_tilt, CornealTilt):
+            raise TypeError(f"cornea_tilt must be a CornealTilt, got {type(self.cornea_tilt).__name__}.")
         depth = self.anterior_chamber_depth * self.cornea.get_scale_factor()
         if not self.cornea.thickness < depth < self.axial_length:
             raise ValueError(
@@ -206,6 +212,7 @@ class EyeModel:
         """Serialize to dictionary representation: every field, with the objects it holds as dictionaries."""
         data = {model_field.name: getattr(self, model_field.name) for model_field in fields(self)}
         data["cornea"] = self.cornea.serialize()
+        data["cornea_tilt"] = self.cornea_tilt.serialize()
         data["rotation_center"] = self.rotation_center.serialize()
         data["decentration_config"] = self.decentration_config.serialize()
         data["off_axis_pupil"] = self.off_axis_pupil.serialize()
@@ -218,6 +225,7 @@ class EyeModel:
         """Deserialize from dictionary representation."""
         values = {model_field.name: data[model_field.name] for model_field in fields(cls)}
         values["cornea"] = Cornea.deserialize(data["cornea"])
+        values["cornea_tilt"] = CornealTilt.deserialize(data["cornea_tilt"])
         values["rotation_center"] = deserialize_rotation_center(data["rotation_center"])
         values["decentration_config"] = PupilDecentrationConfig.deserialize(data["decentration_config"])
         values["off_axis_pupil"] = OffAxisPupilConfig.deserialize(data["off_axis_pupil"])

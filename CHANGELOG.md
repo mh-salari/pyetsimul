@@ -99,6 +99,26 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   0.55 mm thick. Now its default is 0.55 mm, the thickness of the Navarro eye (Escudero-Sanz & Navarro, 1999). The
   `et_simul` eye model keeps 1.15 mm.
 
+- **Changed: the corneal tilt is set on the eye model, and the default cornea is tilted as in real eyes.**
+  Before, a tilt could only be set on a conic cornea, from the optical axis, with `tilt_x_deg` and `tilt_y_deg`. Now
+  `EyeModel.cornea_tilt` takes a `CornealTilt` with the angles for each eye and the axis they are measured from,
+  `"optical_axis"` or `"keratometric_axis"`, and every cornea type can tilt. The default is the tilt Navarro,
+  González & Hernández (2006) measured from the keratometric axis: 2.34° temporal and 0.85° up in right eyes, 2.37°
+  temporal and 0.15° down in left eyes. The `et_simul` and `gkaModelEye` eye models keep their cornea on the optical
+  axis, as in their sources. `tilt_x_deg` and `tilt_y_deg` are removed.
+
+- **Fixed: a tilted cornea turned around its apex instead of its centre of curvature.**
+  Before, a tilt turned the cornea around its apex, which moved the cornea's centre of curvature off the eye's axis,
+  and the glint with it. Now the corneal surfaces turn around the centre of curvature of the front surface, which
+  stays on the eye's axis. With the eye looking at a light next to the camera, the glint lies nasal of the pupil
+  centre, as measured in real eyes (Pande & Hillman, 1993; Yang et al., 2002).
+
+- **Fixed: the glint size and the plots used the untilted cornea.**
+  A cornea gives its positions (`cornea.center`, `get_posterior_center()`) in its own frame, which its tilt rotates.
+  Before, the glint size, the setup, anatomy and cross-section plots and `eye.pprint()` used the cornea as if it were
+  not tilted. Now `cornea.trans` takes these positions to eye-local coordinates and `eye.cornea_trans` to world
+  coordinates, and these places use them. The setup plot draws the optical axis from the eyeball centre.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

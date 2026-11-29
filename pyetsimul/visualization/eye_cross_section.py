@@ -2,10 +2,10 @@
 
 A 2D schematic of an eye's optical and geometric parameters in the eye's own frame, with the corneal apex at
 the origin and the optical axis along x. It draws the corneal profile (anterior, plus the posterior surface and
-tear film for two-surface corneas), the pupil aperture, the sclera meeting the cornea at the limbus, and the
-apex, pupil, corneal-centre and rotation-centre positions along the optical axis, with the visual axis tilted
-from the optical axis by the horizontal angle kappa toward the fovea. All geometry is read from the eye, so the
-figure adapts when its parameters change.
+tear film for two-surface corneas) turned by the corneal tilt, the pupil aperture, the sclera meeting the
+cornea at the limbus, the apex, pupil, corneal-centre and rotation-centre positions along the optical axis, and
+the visual axis tilted from the optical axis by the horizontal angle kappa toward the fovea. All geometry is read
+from the eye, so the figure adapts when its parameters change.
 """
 
 from typing import TYPE_CHECKING
@@ -41,6 +41,26 @@ def _conic_sag(r: np.ndarray, radius: float, k: float) -> np.ndarray:
     return r**2 / (radius * (1 + np.sqrt(1 - (1 + k) * (r / radius) ** 2)))
 
 
+def _turn(depth: np.ndarray | float, lateral: np.ndarray | float, angle: float, pivot_depth: float) -> tuple:
+    """Points (depth, lateral) of the slice rotated by ``angle`` radians about the point ``pivot_depth`` on the axis.
+
+    A positive angle turns the inward axis toward temporal, so a point in front of the pivot moves nasally.
+    """
+    c, s = np.cos(angle), np.sin(angle)
+    return pivot_depth + (depth - pivot_depth) * c - lateral * s, (depth - pivot_depth) * s + lateral * c
+
+
+def _circle_through(
+    p1: tuple[float, float], p2: tuple[float, float], p3: tuple[float, float]
+) -> tuple[np.ndarray, float]:
+    """Centre and radius of the circle through three points of the slice."""
+    (x1, y1), (x2, y2), (x3, y3) = p1, p2, p3
+    a = np.array([[x2 - x1, y2 - y1], [x3 - x1, y3 - y1]])
+    b = 0.5 * np.array([x2**2 - x1**2 + y2**2 - y1**2, x3**2 - x1**2 + y3**2 - y1**2])
+    centre = np.linalg.solve(a, b)
+    return centre, float(np.hypot(x1 - centre[0], y1 - centre[1]))
+
+
 def plot_eye_cross_section(
     eye: "Eye", ax: "Axes | None" = None, *, colors: "dict[str, str] | None" = None, legend: bool = True
 ) -> "Axes":
@@ -50,8 +70,10 @@ def plot_eye_cross_section(
     tilted by the horizontal angle kappa (alpha), and ends at the fovea, so the vertical kappa (beta) is out of
     this plane. The
     anterior cornea is always drawn; the posterior cornea and tear film appear for two-surface corneas. The
-    apex, pupil, corneal centre and rotation centre are marked along the optical axis. The eye's current pose is
-    not used: the schematic is in the eye's own frame, so it needs no prior ``look_at``.
+    cornea is turned about its centre of curvature by the horizontal part of the corneal tilt; its vertical
+    part is out of this plane too. The apex, pupil, corneal centre and rotation centre are marked along the
+    optical axis. The eye's current pose is not used: the schematic is in the eye's own frame, so it needs no
+    prior ``look_at``.
 
     Args:
         eye: Eye whose model geometry is drawn.
@@ -82,49 +104,66 @@ def plot_eye_cross_section(
     def depth(z: float) -> float:
         return abs(z - apex_z)
 
+    # Turn of the cornea's inward axis in this slice, from the optical axis toward temporal. Temporal is +x
+    # for the right eye and -x for the left eye.
+    inward = cornea.trans[:3, :3] @ np.array([0.0, 0.0, 1.0])
+    tilt = np.arctan2((-1.0 if eye.which_eye == "left" else 1.0) * inward[0], inward[2])
+
     acd = depth(eye.pupil.pos_pupil.z)
     rot_depth = eye.rotation_centre_depth_mm
     pupil_d = eye.model.default_pupil_diameter
 
-    # The cornea is a steep cap that ends at the limbus, one corneal depth back; its half-width there is the
-    # conic's radial extent at that depth. The globe is the sphere through that limbus ring and the retina (one
-    # axial length back), so its anterior pole sits behind the apex, the cornea protrudes, and the two join.
+    # The cornea is a steep cap that ends at the limbus, about one corneal depth back; limbus_r, its half-width
+    # there, sets the size of the iris and the labels. In this slice the limbus edge on the temporal and on the
+    # nasal side each lie at their own distance from the cornea's axis, which differ when the cornea is tilted;
+    # temporal is phi = 0 in the cornea's own frame for the right eye and phi = pi for the left. The globe is the
+    # circle through the two limbus edges and the retina (one axial length back on the optical axis), so its
+    # anterior pole sits behind the apex, the cornea protrudes, and the two join.
     limbus_depth = cornea.get_corneal_depth()
     limbus_r = np.sqrt(max(0.0, 2 * radius * limbus_depth - (1 + k) * limbus_depth**2))
     if 1 + k > 0:
         limbus_r = min(limbus_r, 0.999 * radius / np.sqrt(1 + k))  # stay within the conic's valid radius
-    globe_c = (axial**2 - limbus_depth**2 - limbus_r**2) / (2 * (axial - limbus_depth))
-    globe_r = axial - globe_c
-    phi_limbus = np.arctan2(limbus_r, limbus_depth - globe_c)
+    temporal_phi = np.pi if eye.which_eye == "left" else 0.0
+    limbus_temporal, limbus_nasal = cornea.limbus_ring_radius(np.array([temporal_phi, temporal_phi + np.pi]))
+    limbus_upper = _turn(_conic_sag(limbus_temporal, radius, k), limbus_temporal, tilt, radius)
+    limbus_lower = _turn(_conic_sag(limbus_nasal, radius, k), -limbus_nasal, tilt, radius)
+    globe_centre, globe_r = _circle_through(limbus_upper, limbus_lower, (axial, 0.0))
 
-    r = np.linspace(-limbus_r, limbus_r, 220)
-    ax.plot(_conic_sag(r, radius, k), r, color=color["cornea"], lw=2.0)
+    r = np.linspace(-limbus_nasal, limbus_temporal, 220)
+    ax.plot(*_turn(_conic_sag(r, radius, k), r, tilt, radius), color=color["cornea"], lw=2.0)
     if cornea.use_posterior_surface:  # back of the cornea (two-surface models only)
         pr, pk = cornea.posterior_radius, getattr(cornea, "posterior_k", 0.0) or 0.0
         pa = depth(cornea.get_posterior_center().z - pr / (1 + pk))
         rp = np.linspace(-limbus_r * 0.85, limbus_r * 0.85, 200)
-        ax.plot(pa + _conic_sag(rp, pr, pk), rp, color=color["posterior_cornea"], lw=1.2, ls=":")
+        ax.plot(*_turn(pa + _conic_sag(rp, pr, pk), rp, tilt, radius), color=color["posterior_cornea"], lw=1.2, ls=":")
         ax.annotate(
             "posterior cornea",
-            (pa + 0.8, limbus_r * 0.55),
+            _turn(pa + 0.8, limbus_r * 0.55, tilt, radius),
             xytext=(pa + 4.0, limbus_r + 0.6),
             fontsize=7,
             color=color["posterior_cornea"],
             arrowprops={"arrowstyle": "-", "color": color["posterior_cornea"], "lw": 0.6},
         )
     if getattr(cornea, "use_tear_film", False):  # thin film on the front (thickness exaggerated to be visible)
-        ax.plot(_conic_sag(r, radius, k) - 0.18, r, color=color["tear_film"], lw=1.0)
+        ax.plot(*_turn(_conic_sag(r, radius, k) - 0.18, r, tilt, radius), color=color["tear_film"], lw=1.0)
         ax.annotate(
             "tear film",
-            (-0.18, limbus_r * 0.72),
+            _turn(-0.18, limbus_r * 0.72, tilt, radius),
             xytext=(-2.6, limbus_r - 0.2),
             fontsize=7,
             color=color["tear_film"],
             arrowprops={"arrowstyle": "-", "color": color["tear_film"], "lw": 0.6},
         )
 
-    b = np.linspace(phi_limbus, -phi_limbus, 320)  # sclera arc: from the limbus around the back to the limbus
-    ax.plot(globe_c + globe_r * np.cos(b), globe_r * np.sin(b), color=color["sclera"], lw=2.0)
+    # Sclera arc: from the upper limbus edge around the back of the eye to the lower one
+    b = np.linspace(
+        np.arctan2(limbus_upper[1] - globe_centre[1], limbus_upper[0] - globe_centre[0]),
+        np.arctan2(limbus_lower[1] - globe_centre[1], limbus_lower[0] - globe_centre[0]),
+        320,
+    )
+    ax.plot(
+        globe_centre[0] + globe_r * np.cos(b), globe_centre[1] + globe_r * np.sin(b), color=color["sclera"], lw=2.0
+    )
     for s in (1, -1):  # iris: the aperture edges from the pupil rim out to the limbus
         ax.plot([acd, acd], [s * pupil_d / 2, s * limbus_r * 0.96], color=color["iris"], lw=3.5)
 
@@ -150,17 +189,17 @@ def plot_eye_cross_section(
     ax.annotate("fovea", fovea, xytext=(fovea[0], fovea[1] + 1.8), ha="center", fontsize=8, color=color["visual_axis"])
 
     label_y = -(limbus_r + 1.6)
-    for x, lbl, key in [
-        (0.0, "apex", "apex"),
-        (acd, "pupil", "pupil"),
-        (radius, "corneal\ncentre", "corneal_centre"),
-        (rot_depth, "rotation\ncentre", "rotation_centre"),
+    for (x, y), lbl, key in [
+        ((0.0, 0.0), "apex", "apex"),
+        ((acd, 0.0), "pupil", "pupil"),
+        ((radius, 0.0), "corneal\ncentre", "corneal_centre"),
+        ((rot_depth, 0.0), "rotation\ncentre", "rotation_centre"),
     ]:
         c = color[key]
-        ax.plot(x, 0, "o", color=c, ms=5, zorder=5)
+        ax.plot(x, y, "o", color=c, ms=5, zorder=5)
         ax.annotate(
             lbl,
-            (x, 0),
+            (x, y),
             xytext=(x, label_y - (1.7 if lbl == "pupil" else 0)),
             ha="center",
             fontsize=8,

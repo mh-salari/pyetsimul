@@ -148,12 +148,13 @@ def plot_setup(
             label=f"Eye {eye_idx + 1} Pupil Center",
         )
 
-        # Draw optical axis
+        # Draw the optical axis from the eyeball centre; the cornea centre is off it when the cornea is tilted.
+        optical_axis_start = eye_data["eyeball_center_world"]
         optical_axis_end = eye_data["optical_axis_end"]
         ax1.plot(
-            [cornea_center.x, optical_axis_end.x],
-            [cornea_center.y, optical_axis_end.y],
-            [cornea_center.z, optical_axis_end.z],
+            [optical_axis_start.x, optical_axis_end.x],
+            [optical_axis_start.y, optical_axis_end.y],
+            [optical_axis_start.z, optical_axis_end.z],
             color=config.colors.optical_axis,
             linestyle=config.lines.dashed,
             linewidth=config.lines.thick_lines,

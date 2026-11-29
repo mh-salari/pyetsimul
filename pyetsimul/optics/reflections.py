@@ -416,7 +416,7 @@ def find_corneal_reflection_simple(eye: "Eye", light: "Light", camera: "Camera")
 
     """
     # Get corneal center in world coordinates
-    cc_homogeneous = eye.trans @ np.array(eye.cornea.center)
+    cc_homogeneous = eye.cornea_trans @ np.array(eye.cornea.center)
     cc = Position3D.from_array(cc_homogeneous)
 
     # Vector from corneal center to camera

@@ -54,7 +54,7 @@ def compute_glint_diameter(
     cr_pos: Position3D,
     camera_pos: Position3D,
     cornea: Cornea,
-    eye_transform: np.ndarray,
+    cornea_transform: np.ndarray,
     led_diameter: float,
 ) -> float:
     """Diameter of the glint of an extended light, as a camera sees it on the corneal surface.
@@ -68,16 +68,17 @@ def compute_glint_diameter(
         cr_pos: 3D position of the corneal reflection on the surface.
         camera_pos: 3D position of the camera.
         cornea: Cornea of the eye.
-        eye_transform: 4x4 eye transformation matrix (eye-local to world).
+        cornea_transform: 4x4 transformation from the cornea's own frame to world coordinates
+            (``Eye.cornea_trans``).
         led_diameter: Physical diameter of the LED light source (mm).
 
     Returns:
         Glint diameter at the corneal surface (mm).
 
     """
-    # Distance of the reflection point from the corneal axis, which is the eye-local z axis through the
-    # cornea centre.
-    local = np.linalg.solve(np.asarray(eye_transform, dtype=float), np.array([cr_pos.x, cr_pos.y, cr_pos.z, 1.0]))
+    # Distance of the reflection point from the corneal axis, which is the z axis of the cornea's own frame
+    # through the cornea centre.
+    local = np.linalg.solve(np.asarray(cornea_transform, dtype=float), np.array([cr_pos.x, cr_pos.y, cr_pos.z, 1.0]))
     axis_distance_squared = (local[0] - cornea.center.x) ** 2 + (local[1] - cornea.center.y) ** 2
     conic_constant = 0.0 if cornea.cornea_type == "spherical" else cornea.anterior_k
     radius = _mean_local_radius(axis_distance_squared, cornea.anterior_radius, conic_constant)

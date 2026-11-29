@@ -1,6 +1,7 @@
 """The gkaModelEye eye, near-infrared variant (https://github.com/gkaguirrelab/gkaModelEye)."""
 
 from ..cornea import ToricCornea
+from ..corneal_tilt import CornealTilt
 from ..eye_model import EyeModel, register_eye_model
 from ..off_axis_pupil import OffAxisPupilConfig
 from ..pupil_decentration import PupilDecentrationConfig
@@ -24,6 +25,8 @@ register_eye_model(
         axial_length=24.75,
         n_aqueous_humor=1.3315,
         anterior_chamber_depth=3.9,  # aperture stop 3.9 mm behind the apex
+        # gkaModelEye's cornea.m keeps the cornea on the optical axis by default (rotation [0 0 0]).
+        cornea_tilt=CornealTilt("optical_axis", 0.0, 0.0, 0.0, 0.0),
         fovea_displacement=True,
         fovea_alpha_deg=5.45,
         fovea_beta_deg=2.5,

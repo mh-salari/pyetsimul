@@ -92,20 +92,11 @@ def plot_eye_anatomy(eye: Eye, ax: "Axes | None" = None) -> "Axes":
     # corneal apex under the "apex" convention, so the eyeball (globe) centre is axial_length/2 behind it.
     eyeball_center_local = Position3D(0.0, 0.0, eye.eyeball_center_z)
     eyeball_center_world = Position3D.from_array(eye.trans @ np.array(eyeball_center_local))
-    cornea_center = eye.cornea.center
-    cornea_inner_center = eye.cornea.get_posterior_center()
     pupil_position = eye.pupil.pos_pupil
-    fovea_position = eye.fovea_position
-
-    # Transform positions to world coordinates using vector arithmetic
-    cornea_center_world = Position3D.from_array(eye.trans @ np.array(cornea_center))
-    cornea_inner_center_world = Position3D.from_array(eye.trans @ np.array(cornea_inner_center))
-    fovea_world = Position3D.from_array(eye.trans @ np.array(fovea_position))
+    fovea_world = Position3D.from_array(eye.trans @ np.array(eye.fovea_position))
 
     # Eye sphere parameters
     main_eye_radius = eye.model.axial_length / 2
-    apex_pos = eye.cornea.get_apex_position()
-    limbus_z_local = apex_pos.z + eye.cornea.get_corneal_depth()
 
     # Generate corneal surface points using proper transformation handling
     # Choose intersection function based on cornea type. A toric cornea is drawn as the conic it is built
@@ -146,18 +137,9 @@ def plot_eye_anatomy(eye: Eye, ax: "Axes | None" = None) -> "Axes":
 
     x_eye_world, y_eye_world, z_eye_world = transform_surface(x_eye_local, y_eye_local, z_eye_local, eye.trans)
 
-    # Mask out the front part where cornea is using vector arithmetic
-    optical_axis_world = eye.trans @ np.array([0, 0, -1, 0])
-    optical_axis_unit = optical_axis_world / np.linalg.norm(optical_axis_world)
-
-    limbus_point_world = eye.trans @ np.array([0, 0, limbus_z_local, 1])
-    limbus_projection = np.dot(limbus_point_world[:3] - np.array(eyeball_center_world)[:3], optical_axis_unit[:3])
-
-    eye_vectors = np.stack([x_eye_world, y_eye_world, z_eye_world]) - np.array(eyeball_center_world)[:3].reshape(
-        3, 1, 1
-    )
-    projections = np.einsum("i,ijk->jk", optical_axis_unit[:3], eye_vectors)
-    mask = projections <= limbus_projection
+    # Mask out the globe in front of the limbus plane, where the cornea is
+    globe_points = np.column_stack([x_eye_world.ravel(), y_eye_world.ravel(), z_eye_world.ravel()])
+    mask = ~eye.point_within_cornea_batch(globe_points).reshape(x_eye_world.shape)
 
     x_eye_world[~mask] = np.nan
     y_eye_world[~mask] = np.nan
@@ -167,7 +149,8 @@ def plot_eye_anatomy(eye: Eye, ax: "Axes | None" = None) -> "Axes":
     axis_length = 20  # 20mm axis length
 
     # Optical axis using structured types
-    optical_axis_vec = Direction3D.from_array(optical_axis_unit[:3])
+    optical_axis_world = eye.trans @ np.array([0, 0, -1, 0])
+    optical_axis_vec = Direction3D.from_array(optical_axis_world[:3] / np.linalg.norm(optical_axis_world[:3]))
     optical_axis_end = eyeball_center_world + optical_axis_vec * axis_length
 
     # Visual axis using structured types and vector arithmetic

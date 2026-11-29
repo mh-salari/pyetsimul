@@ -12,6 +12,7 @@ import numpy as np
 
 from pyetsimul.log import info, table
 
+from ..geometry.listings_law import calculate_eye_rotation
 from ..optics.pupil_imaging import calculate_pupil_center_from_boundary, calculate_pupil_diameter_from_boundary
 from ..optics.reflections import find_corneal_reflection
 from ..optics.refractions import find_refraction_point
@@ -38,7 +39,14 @@ if TYPE_CHECKING:
 # Model fields that define a part of the eye. set_model builds the part again when one of them changes.
 # The optical axis in eye-local coordinates: it runs along the negative z-axis.
 _OPTICAL_AXIS_LOCAL = np.array([0.0, 0.0, -1.0])
-_CORNEA_MODEL_FIELDS = frozenset({"cornea", "axial_length"})
+_CORNEA_MODEL_FIELDS = frozenset({
+    "cornea",
+    "axial_length",
+    "cornea_tilt",
+    "fovea_displacement",
+    "fovea_alpha_deg",
+    "fovea_beta_deg",
+})
 _PUPIL_MODEL_FIELDS = frozenset({"pupil_type", "pupil_boundary_points", "pupil_random_seed", "realistic_pupil_params"})
 
 
@@ -145,6 +153,44 @@ class Eye:
         self.cornea = copy.deepcopy(self.model.cornea)
         # Setup cornea-specific geometry (this handles all sphere-specific scaling)
         self.cornea.setup_eye_geometry(self.model.axial_length)
+        self._orient_cornea()
+
+    def _visual_axis_local(self) -> np.ndarray:
+        """Outward direction of the visual axis in eye-local coordinates, from the foveal displacement (angle kappa).
+
+        Without foveal displacement it is the optical axis.
+        """
+        if not self.model.fovea_displacement:
+            return _OPTICAL_AXIS_LOCAL.copy()
+        alpha, beta = self._signed_alpha_rad, np.radians(self.model.fovea_beta_deg)
+        return np.array([-np.sin(alpha) * np.cos(beta), -np.sin(beta), -np.cos(alpha) * np.cos(beta)])
+
+    def _orient_cornea(self) -> None:
+        """Turn the corneal surfaces to the model's corneal tilt for this eye.
+
+        The tilt is measured from the eye's optical axis or from the keratometric axis. For a topographer whose
+        distant fixation light the eye looks at, the keratometric axis runs along the eye's visual axis. Temporal
+        is +x for the right eye and -x for the left eye. The surfaces turn about the centre of curvature of the
+        anterior surface, by the smallest rotation, without a roll.
+
+        Raises:
+            ValueError: If the limbus plane no longer cuts the turned anterior surface all the way round.
+
+        """
+        tilt = self.model.cornea_tilt
+        temporal, up = np.radians(tilt.for_eye(self.which_eye))
+        side = 1.0 if self.which_eye == "right" else -1.0
+        tilted = np.array([side * np.sin(temporal) * np.cos(up), np.sin(up), -np.cos(temporal) * np.cos(up)])
+        if tilt.reference == "keratometric_axis":
+            to_visual_axis = calculate_eye_rotation(
+                Vector3D(*_OPTICAL_AXIS_LOCAL), Vector3D(*self._visual_axis_local())
+            )
+            tilted = np.asarray(to_visual_axis) @ tilted
+        if np.array_equal(tilted, _OPTICAL_AXIS_LOCAL):
+            self.cornea._set_rotation(None)  # noqa: SLF001
+            return
+        rotation = calculate_eye_rotation(Vector3D(*_OPTICAL_AXIS_LOCAL), Vector3D(*tilted))
+        self.cornea._set_rotation(np.asarray(rotation))  # noqa: SLF001
 
     def _build_pupil(self) -> None:
         """Build the pupil of the model's type on the optical axis, at the model's default size."""
@@ -308,6 +354,15 @@ class Eye:
         view = self._trans.view()
         view.flags.writeable = False
         return view
+
+    @property
+    def cornea_trans(self) -> np.ndarray:
+        """The 4x4 transformation from the cornea's own frame to world coordinates.
+
+        The cornea's positions are in its own frame, which its tilt turns about the centre of curvature of the
+        anterior surface.
+        """
+        return self.trans @ self.cornea.trans
 
     def _set_pose(self, orientation: np.ndarray, origin: np.ndarray) -> None:
         """Write the orientation and the world position of the eye-local origin into the transformation."""
@@ -589,8 +644,7 @@ class Eye:
         p_local_homogeneous = np.linalg.solve(self.trans, p_homogeneous)
         p_local = Position3D.from_array(p_local_homogeneous[:3])
 
-        # Use cornea object's point_within_cornea method
-        return self.cornea.point_within_cornea(p_local, self)
+        return self.cornea.point_within_cornea(p_local)
 
     def find_cr(self, light: "Light", camera: "Camera") -> Position3D | None:
         """Finds the position of a corneal reflex.
@@ -1138,17 +1192,12 @@ class Eye:
     def point_within_cornea_batch(self, points: np.ndarray) -> np.ndarray:
         """Whether each of ``(N, 3)`` world points lies within the corneal boundary; returns an ``(N,)`` mask.
 
-        Carries every point into eye coordinates at once and checks its projected depth from the apex along
-        the apex-to-centre axis against the corneal depth. NaN rows (no refraction) fall through as False.
+        Carries every point into eye coordinates at once; the cornea checks each depth along its own axis.
+        NaN rows (no refraction) fall through as False.
         """
         inv = np.linalg.inv(np.asarray(self.trans))
         local = (np.column_stack([points, np.ones(len(points))]) @ inv.T)[:, :3]
-        apex = self.cornea.get_apex_position()
-        center = self.cornea.center
-        axis = np.array([center.x - apex.x, center.y - apex.y, center.z - apex.z])
-        diff = local - np.array([apex.x, apex.y, apex.z])
-        projection = diff @ axis / np.linalg.norm(axis)
-        return projection < self.cornea.get_corneal_depth()
+        return self.cornea.points_within_cornea(local)
 
     def point_on_visible_cornea_batch(self, points: np.ndarray) -> np.ndarray:
         """Whether each of ``(N, 3)`` world points is within the cornea and not occluded by the eyelid."""
@@ -1348,7 +1397,7 @@ class Eye:
 
     def pprint(self) -> None:
         """Print detailed eye anatomy parameters in a formatted table."""
-        cornea_center = self.cornea.center
+        cornea_center = Position3D.from_array(self.cornea.trans @ np.array(self.cornea.center))
         apex_pos = self.cornea.get_apex_position()
         pupil_pos = self.pupil.pos_pupil
         x_radius, _ = self.get_pupil_radii()
@@ -1466,6 +1515,7 @@ class Eye:
 
         # The eye's own parts replace the ones built from the model
         eye.cornea = Cornea.deserialize(data["cornea"])
+        eye._orient_cornea()
         eye.decentration_config = PupilDecentrationConfig.deserialize(data["decentration_config"])
         eye.off_axis_pupil = OffAxisPupilConfig.deserialize(data["off_axis_pupil"])
         eye.pupil = deserialize_pupil(data["pupil"])
