@@ -106,8 +106,9 @@ Optical Axis vs. Visual Axis
    :stub-columns: 1
 
    * - **Optical axis**
-     - The geometric symmetry axis of the cornea, always along :math:`-Z` in eye-local
-       coordinates.
+     - The :math:`-Z` axis of the eye-local frame. It passes through the center of the limbus
+       and the center of curvature of the cornea, and without a corneal tilt it is the symmetry
+       axis of the cornea.
    * - **Visual axis**
      - The line connecting the fovea to the fixation point. When foveal displacement is
        enabled, the visual axis is offset from the optical axis by horizontal

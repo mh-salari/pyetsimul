@@ -52,8 +52,9 @@ center.
 Spherical Cornea
 ^^^^^^^^^^^^^^^^
 
-The spherical model represents the anterior and posterior surfaces as concentric spheres
-with radii :math:`R_{\text{anterior}}` and :math:`R_{\text{posterior}}`.
+The spherical model represents the anterior and posterior surfaces as two spheres with radii
+:math:`R_{\text{anterior}}` and :math:`R_{\text{posterior}}`. Their centers both lie on the axis of
+the cornea, placed so that the two apexes are the central corneal thickness apart.
 
 Conic Cornea
 ^^^^^^^^^^^^
@@ -77,10 +78,94 @@ pupil radius and position of the cornea all change by the same factor. Its spher
 ``scale_with_radius=True`` for this. In every other model, changing the anterior radius changes
 only that radius.
 
+Limbus
+^^^^^^
+
+The limbus is the border between the cornea and the sclera. In the simulator it marks where the
+cornea ends. A glint is found only when the light is reflected in front of the limbus, and a
+point of the pupil boundary is imaged only when its ray leaves the cornea in front of the limbus.
+
+The limbus is modeled as a circle around the optical axis, in a plane perpendicular to that axis.
+Its default diameter is 12.06 mm [13].
+
+A corneal tilt, described in the next section, changes which way the shape of the corneal surface
+is oriented. It does not move the limbus.
+
+Corneal Tilt
+^^^^^^^^^^^^
+
+The corneal surfaces of the model are symmetric about an axis. Without a tilt, this axis is the
+optical axis of the eye. In real eyes the two axes differ. Navarro et al. (2006) fitted an
+ellipsoid to the corneal topography of 107 eyes and found that its axis was turned by about 2.3°
+from the keratometric axis [9].
+
+The tilt is set with ``EyeModel.cornea_tilt``, which takes a ``CornealTilt``. A ``CornealTilt``
+holds the axis that the angles are measured from and two angles for each eye. A positive temporal
+angle turns the front of the cornea toward the temple. A positive up angle turns it upward. The
+angles can be measured from one of two axes:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 72
+
+   * - Reference axis
+     - Meaning
+   * - ``"optical_axis"``
+     - The optical axis of the eye, which is the :math:`-Z` axis of the eye-local frame.
+   * - ``"keratometric_axis"``
+     - The axis of a corneal topographer, while the eye looks at the distant fixation light of
+       the topographer. This axis passes through the center of curvature of the cornea and is
+       parallel to the visual axis.
+
+The default angles are those of Navarro et al. (2006), measured from the keratometric axis: 2.34°
+temporal and 0.85° up in right eyes, and 2.37° temporal and 0.15° down in left eyes. The
+``et_simul`` and ``gkaModelEye`` models have no corneal tilt, as in their sources.
+
+Other studies measured the orientation of the cornea in other ways and found other angles:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 40 30
+
+   * - Study
+     - What was measured
+     - Horizontal angle
+   * - Navarro et al. (2006) [9], 107 eyes
+     - Axis of an ellipsoid fitted to the cornea, from the keratometric axis
+     - 2.34° (right eyes), 2.37° (left eyes)
+   * - Abass et al. (2018) [10], 2040 eyes
+     - Geometric axis of the levelled corneal topography, from the axis of the instrument
+     - 3.4° to 5.4° (right eyes) and 1.5° to 2.3° (left eyes), depending on the population
+
+To use other angles, or a cornea without tilt, give the eye model another ``CornealTilt``:
+
+.. code-block:: python
+
+   from pyetsimul.core import CornealTilt, EyeModel
+
+   # Reference axis, then the temporal and up angles of the right eye and of the left eye, in degrees
+   tilted = EyeModel(cornea_tilt=CornealTilt("keratometric_axis", 2.34, 0.85, 2.37, -0.15))
+   untilted = EyeModel(cornea_tilt=CornealTilt("optical_axis", 0.0, 0.0, 0.0, 0.0))
+
+Navarro et al. (2006) report the direction of the corneal axis, but not which point of the cornea
+keeps its place when the cornea is tilted. The simulator keeps the center of curvature of the
+anterior surface on the optical axis and turns the corneal surfaces about it.
+
+This choice follows from measured glint positions. A camera sees the glint of a light at a place
+that depends on where the center of curvature of the cornea is. Pande & Hillman (1993) and Yang
+et al. (2002) recorded eyes that looked at a light next to the camera. They found the glint
+0.36 mm (SD 0.21 mm) nasal of the pupil center in 50 eyes [11], and 0.43 mm (SD 0.16 mm) nasal of
+the center of the limbus in 130 eyes [12]. With the center of curvature on the optical axis, the
+simulated eye gives 0.36 mm and 0.54 mm. If the cornea turned about its apex instead, the center
+of curvature would move about 0.5 mm toward the temple, and the glint would move away from these
+measured positions.
+
 Pupil
 -----
 
-The pupil is positioned on the optical axis behind the corneal apex. Beyond circular pupils,
+The pupil lies in a plane behind the corneal apex. The default position of its center is set
+based on Yang et al. (2002) [12], who measured it 0.148 mm nasal and 0.083 mm superior of the
+center of the limbus at a pupil diameter of 6.37 mm. Beyond circular pupils,
 PyEtSimul supports realistic non-circular shapes based on the formulation of Wyatt (1995) [6],
 where the pupil boundary points are generated using a Fourier-series representation:
 
@@ -175,3 +260,8 @@ the lower edge fixed.
 | [6] Wyatt, H. J. (1995). The form of the human pupil. *Vision Research*, 35(14), 2021-2036.
 | [7] Wildenmann, U., & Schaeffel, F. (2013). Variations of pupil centration and their effects on video eye tracking. *Ophthalmic and Physiological Optics*, 33(6), 634-641.
 | [8] Nystrom, M., et al. (2024). What is a spontaneous blink? *Behavior Research Methods*, 56, 5843-5858.
+| [9] Navarro, R., González, L., & Hernández, J. L. (2006). Optics of the average normal cornea from general and canonical representations of its surface topography. *Journal of the Optical Society of America A*, 23(2), 219-232.
+| [10] Abass, A., Vinciguerra, R., Lopes, B. T., Bao, F., Vinciguerra, P., Ambrósio, R., & Elsheikh, A. (2018). Positions of ocular geometrical and visual axes in Brazilian, Chinese and Italian populations. *Current Eye Research*, 43(11), 1404-1414.
+| [11] Pande, M., & Hillman, J. S. (1993). Optical zone centration in keratorefractive surgery: entrance pupil center, visual axis, coaxially sighted corneal reflex, or geometric corneal center? *Ophthalmology*, 100(8), 1230-1237.
+| [12] Yang, Y., Thompson, K., & Burns, S. A. (2002). Pupil location under mesopic, photopic, and pharmacologically dilated conditions. *Investigative Ophthalmology & Visual Science*, 43(7), 2508-2512.
+| [13] Niknahad, A., Son, H.-S., Auffarth, G. U., Blöck, L., Savini, G., Coutinho, C. P., Fernández, J., & Łabuz, G. (2025). Multicenter European data of anatomical parameters of the anterior eye segment measured with an optical biometer. *Journal of Clinical Medicine*, 14(22), 8192.

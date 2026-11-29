@@ -14,8 +14,9 @@ the optics. In every case the eye moves as a rigid body, so only its pose change
 
 .. note::
 
-   The **optical axis** is the geometric symmetry axis of the cornea, along :math:`-Z` in
-   eye-local coordinates. The **visual axis** runs from the fovea to the fixation point,
+   The **optical axis** is the :math:`-Z` axis of the eye-local frame. It passes through the
+   center of the limbus and the center of curvature of the cornea, and without a corneal tilt it
+   is the symmetry axis of the cornea. The **visual axis** runs from the fovea to the fixation point,
    separated from the optical axis by the foveal displacement angles
    :math:`\alpha_{\text{fovea}}` (horizontal) and :math:`\beta_{\text{fovea}}` (vertical). The
    two coincide when foveal displacement is disabled. The fovea is temporal to and below the

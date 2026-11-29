@@ -20,6 +20,13 @@ Spherical Cornea
    :members:
    :undoc-members:
 
+Corneal Tilt
+------------
+
+.. autoclass:: pyetsimul.core.default_configs.CornealTiltDefaults
+   :members:
+   :undoc-members:
+
 Pupil
 -----
 

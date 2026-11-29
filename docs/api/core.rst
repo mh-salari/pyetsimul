@@ -35,6 +35,14 @@ Cornea
    :undoc-members:
    :show-inheritance:
 
+Corneal Tilt
+------------
+
+.. automodule:: pyetsimul.core.corneal_tilt
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 Pupil
 -----
 
