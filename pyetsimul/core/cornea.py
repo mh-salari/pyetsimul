@@ -574,8 +574,8 @@ class SphericalCornea(Cornea):
     def limbus_diameter(self) -> float:
         """Diameter of the limbus in mm, scaled from the reference value.
 
-        The limbus is where the cornea ends: a reflection or refraction point counts as on the cornea only
-        inside it, and the eyelid meets the eye there.
+        The limbus is where the cornea ends. A reflection or refraction point counts as on the cornea only
+        inside it.
         """
         return self.get_scale_factor() * self._limbus_diameter_default
 

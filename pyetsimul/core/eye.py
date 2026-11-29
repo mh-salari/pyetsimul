@@ -144,7 +144,7 @@ class Eye:
 
         self._build_cornea()
         self._build_pupil()
-        self._build_eyelid(EyeAnatomyDefaults.EYELID_OPENNESS)
+        self._build_eyelid()
         self._build_off_axis_pupil()
         self._build_decentration_config()
         self._update_pupil_position()
@@ -240,30 +240,54 @@ class Eye:
             **pupil_kwargs,
         )
 
-    def _build_eyelid(self, openness: float) -> None:
-        """Build the eyelid when the model has one: the eyeball globe with an opening over the cornea.
+    def _build_eyelid(self, previous: Eyelid | None = None) -> None:
+        """Build the eyelid of this eye, or none when the model has no eyelid.
 
-        The globe (radius axial_length/2) is centred on the eyeball centre, axial_length/2 behind the corneal
-        apex, with phi_max set so its front-cap rim meets the corneal limbus.
+        The eyelid is a sphere with an elliptical opening. The sphere is centred on the centre of the eyeball, and
+        its radius is half the axial length.
+
+        Args:
+            previous: The eyelid that this eye had before. The new eyelid keeps its openness, width, upper margin
+                and lower margin. Without it, the new eyelid has the default values.
+
         """
         if not self.model.eyelid_enabled:
             self.eyelid = None
             return
+        center = Position3D(0.0, 0.0, self.eyeball_center_z)
         sphere_radius = self.model.axial_length / 2.0
-        apex_pos = self.cornea.get_apex_position()
-        eyeball_center_z = self.eyeball_center_z
-        # Limbus z relative to the eyeball centre; phi from the apex pole (-Z from the centre):
-        # cos(phi) = -limbus_z_rel / sphere_radius -> phi = arccos(...).
-        limbus_z_rel = apex_pos.z + self.cornea.get_corneal_depth() - eyeball_center_z
-        ratio = np.clip(-limbus_z_rel / sphere_radius, -1.0, 1.0)
-        phi_max = float(np.arccos(ratio))
+        if previous is None:
+            self.eyelid = create_eyelid(center, sphere_radius, EyeAnatomyDefaults.EYELID_OPENNESS)
+        else:
+            self.eyelid = create_eyelid(
+                center,
+                sphere_radius,
+                previous.openness,
+                width=previous.width,
+                upper_margin=previous.upper_margin,
+                lower_margin=previous.lower_margin,
+            )
+        self._update_eyelid_gaze()
 
-        self.eyelid = create_eyelid(
-            center=Position3D(0.0, 0.0, eyeball_center_z),
-            sphere_radius=sphere_radius,
-            phi_max=phi_max,
-            openness=openness,
-        )
+    def _update_eyelid_gaze(self) -> None:
+        """Give the eyelid the vertical gaze angle of the eye and the height of its pupil centre.
+
+        The eyelid places its two lid margins from these two values. The vertical gaze angle is the angle of the
+        optical axis above the horizontal plane of the eye at rest, in degrees. It is negative when the eye looks
+        down. The height of the pupil centre is its distance above the centre of the eyelid sphere, in mm, measured
+        along the up direction of the eye at rest.
+        """
+        if self.eyelid is None:
+            return
+        rest = np.asarray(self._rest_orientation, dtype=float)
+        orientation = np.asarray(self._trans[:3, :3], dtype=float)
+        optical_axis = rest.T @ (orientation @ _OPTICAL_AXIS_LOCAL)
+        pupil = self.pupil.pos_pupil
+        pupil_world = np.asarray(self._trans, dtype=float) @ np.array([pupil.x, pupil.y, pupil.z, 1.0])
+        placement = np.array([self._placement.x, self._placement.y, self._placement.z])
+        pupil_in_eyelid_frame = rest.T @ (pupil_world[:3] - placement)
+        self.eyelid.gaze_elevation_deg = float(np.degrees(np.arcsin(np.clip(optical_axis[1], -1.0, 1.0))))
+        self.eyelid.pupil_height = float(pupil_in_eyelid_frame[1] - self.eyelid.center.y)
 
     def _build_off_axis_pupil(self) -> None:
         """Build this eye's off-axis pupil config from the model's, with its population defaults resolved."""
@@ -324,7 +348,7 @@ class Eye:
             self._build_pupil()
             self.pupil.set_radii(*radii)
         if cornea_changed or "eyelid_enabled" in changed:
-            self._build_eyelid(EyeAnatomyDefaults.EYELID_OPENNESS if self.eyelid is None else self.eyelid.openness)
+            self._build_eyelid(self.eyelid)
         if "off_axis_pupil" in changed:
             self._build_off_axis_pupil()
         if "decentration_config" in changed:
@@ -390,6 +414,7 @@ class Eye:
         """Write the orientation and the world position of the eye-local origin into the transformation."""
         self._trans[:3, :3] = orientation
         self._trans[:3, 3] = origin
+        self._update_eyelid_gaze()
 
     def set_rest_orientation(self, value: RotationMatrix) -> None:
         """Set the rest orientation, the reference orientation that ``look_at`` turns the eye from.
@@ -1048,6 +1073,7 @@ class Eye:
         """Position the pupil centre: the configured position plus the offset set by hand."""
         configured, offset = self._configured_pupil_position(), self._pupil_offset
         self.pupil.pos_pupil = Position3D(configured.x + offset.x, configured.y + offset.y, configured.z + offset.z)
+        self._update_eyelid_gaze()
 
     def find_refracted_position(self, camera_position: Position3D, object_position: Position3D) -> Position3D | None:
         """Find where an intraocular object appears due to corneal refraction.
@@ -1536,5 +1562,6 @@ class Eye:
             float(diameter): np.array(shape, dtype=float) for diameter, shape in data["size_shapes"].items()
         }
         eye.eyelid = None if data["eyelid"] is None else Eyelid.deserialize(data["eyelid"])
+        eye._update_eyelid_gaze()
 
         return eye

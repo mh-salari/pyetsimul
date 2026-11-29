@@ -40,9 +40,8 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   visible even where a real eye has white sclera, which is opaque. Now each cornea has a `limbus_diameter`, 12.06 mm
   by default (Niknahad et al., 2025), and how far back the edge sits is worked out from the shape of the cornea. To
   put the edge at a chosen depth instead, `diameter_at_depth(depth)` gives the width to use. The `et_simul` eye model
-  keeps its edge where the original et_simul had it. Near the edge of the cornea, a glint or part of the pupil can now be missing,
-  and the eyelid meets the eye a little further forward. `_cornea_depth_default` and `CorneaDefaults.CORNEA_DEPTH`
-  are removed.
+  keeps its edge where the original et_simul had it. Near the edge of the cornea, a glint or part of the pupil can now
+  be missing. `_cornea_depth_default` and `CorneaDefaults.CORNEA_DEPTH` are removed.
 
 - **Changed: glint noise is set with a named type and its `params`, and new noise types can be registered.**
   Before, `GlintNoiseConfig` had one field for each setting of every kind of noise (`std`, `offset_x`, `offset_y`,
@@ -143,6 +142,18 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   other side. Now it raises `AttributeError`. For the other side, build a new eye with
   `Eye(model=eye.model, which_eye="left")`. A side other than `"right"` or `"left"` raises `ValueError` when the eye
   is built.
+
+- **Changed: the eyelid opening has the size of a real eye opening, and the lids follow the eye up and down.**
+  Before, the opening between the lids was as wide as the cornea, and its lower edge sat at the lower edge of the
+  cornea, so an eye with an eyelid showed no sclera. The opening also stayed in place when the eye turned, so a turned
+  eye had part of its pupil behind the lids. Now the opening is 32.7 mm wide (Eze et al., 2013). For an eye that looks
+  straight ahead, the upper lid margin is 4.1 mm above the center of the pupil and the lower lid margin is 6.6 mm
+  below it (Mastropietro et al., 2009). When the eye looks up or down, the two lid margins follow it by the distances
+  that Mastropietro et al. measured between 30° down and 30° up. Beyond 30° the distances at 30° are used. `openness`
+  still lowers only the upper lid. `openness=1` is now this open eye. Before, it was an opening as high as the cornea.
+  The size of the opening can be set with `eye.eyelid.width`, `eye.eyelid.upper_margin` and
+  `eye.eyelid.lower_margin`. `Eyelid.phi_max`, `lower_cap_fraction`, `ellipse_width_to_height` and
+  `compute_opening_band` are removed, and `create_eyelid` no longer takes `phi_max`.
 
 ## [6.0.0] - 2026-11-15
 

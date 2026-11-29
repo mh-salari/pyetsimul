@@ -100,15 +100,22 @@ class CameraDefaults:
 
 @dataclass
 class EyelidDefaults:
-    """Eyelid shape and numerical parameters."""
+    """Size of the eye opening, and how far the lid margins are from the pupil centre at each vertical gaze angle."""
 
-    LOWER_CAP_FRACTION: float = 0.5
-    ELLIPSE_WIDTH_TO_HEIGHT: float = 1.5
-    ELLIPSE_WIDTH_MULTIPLIER: float = 2.0
-    HEIGHT_MULTIPLIER: float = 2.0
-    BISECTION_ITERATIONS_PHI1: int = 80
-    BISECTION_ITERATIONS_PHI2: int = 100
-    BISECTION_ITERATIONS_AREA: int = 120
+    # Width of the eye opening, between the two corners of the eye. Eze et al. (2013) measured 32.8 mm in men and
+    # 32.6 mm in women, in 1000 eyes.
+    WIDTH: float = 32.7  # mm
+    # Distances from the pupil centre to the upper and to the lower lid margin at straight gaze, measured in 10
+    # people (Mastropietro et al., 2009). The opening is then 10.7 mm high. Eze et al. (2013) measured a height of
+    # 10.6 mm and Hall et al. (2011) 10.9 mm.
+    UPPER_MARGIN: float = 4.1  # mm
+    LOWER_MARGIN: float = 6.6  # mm
+    # The same two distances at seven vertical gaze angles, upgaze positive (Mastropietro et al., 2009). The upper
+    # distance at -20 degrees and both distances at -10 and +10 degrees are read from Figure 1 of the paper. The
+    # text of the paper states the other values.
+    GAZE_ANGLES_DEG: tuple[float, ...] = (-30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0)
+    UPPER_MARGIN_AT_GAZE: tuple[float, ...] = (3.1, 3.4, 3.85, 4.1, 3.65, 3.13, 2.55)  # mm
+    LOWER_MARGIN_AT_GAZE: tuple[float, ...] = (4.8, 5.3, 5.75, 6.6, 7.55, 8.5, 9.0)  # mm
 
 
 @dataclass

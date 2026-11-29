@@ -96,8 +96,8 @@ def generate_eyelid_opening_edge_local(eyelid: Eyelid, n_edge_points: int = 100)
 
     opening_edge_points = []
 
-    # Anatomical footprint radius in XY (small circle at phi_max)
-    r_xy = sphere_radius * np.sin(float(eyelid.phi_max))
+    # Where the ellipse is wider than the sphere, its edge is drawn along the outline of the sphere.
+    r_xy = sphere_radius
 
     for i in range(n_edge_points):
         t = (i / n_edge_points) * 2.0 * np.pi
@@ -108,7 +108,7 @@ def generate_eyelid_opening_edge_local(eyelid: Eyelid, n_edge_points: int = 100)
         y_rot = x_ellipse * sin_a + y_ellipse * cos_a
         y_rot += y_center  # shift ellipse center to keep lower edge stationary
 
-        # Constrain to footprint disk so edge aligns with filled surface
+        # Keep the edge on the sphere
         r = np.hypot(x_rot, y_rot)
         if r > r_xy and r > 0:
             scale_xy = r_xy / r
