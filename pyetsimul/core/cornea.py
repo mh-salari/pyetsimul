@@ -488,6 +488,10 @@ class Cornea(ABC):
         center_str = f"({center.x:.1f}, {center.y:.1f}, {center.z:.1f})mm" if center is not None else "unset"
         return f"{self.__class__.__name__}(center={center_str}, type={self.cornea_type})"
 
+    def _shape_rows(self) -> list[list[str]]:  # noqa: PLR6301
+        """Rows of the parameter table for the settings that only this kind of cornea has."""
+        return []
+
     def pprint(self) -> None:
         """Print detailed cornea parameters in a formatted table."""
         # _center is read directly: the center property raises until the cornea is set up in an eye.
@@ -498,31 +502,16 @@ class Cornea(ABC):
                 "Center (x,y,z) mm",
                 f"({center.x:.3f}, {center.y:.3f}, {center.z:.3f})" if center is not None else "unset",
             ],
+            ["Anterior radius (mm)", f"{self.anterior_radius:.3f}"],
+            ["Posterior radius (mm)", f"{self.posterior_radius:.3f}"],
+            ["Refractive index", f"{self.refractive_index:.3f}"],
+            ["Thickness (mm)", f"{self.thickness:.3f}"],
+            ["Corneal depth (mm)", f"{self.get_corneal_depth():.3f}"],
         ]
-
-        # SphericalCornea and ConicCornea parameters
-        if isinstance(self, (SphericalCornea, ConicCornea)):
-            data.extend([
-                ["Anterior radius (mm)", f"{self.anterior_radius:.3f}"],
-                ["Posterior radius (mm)", f"{self.posterior_radius:.3f}"],
-                ["Refractive index", f"{self.refractive_index:.3f}"],
-                ["Thickness (mm)", f"{self.thickness:.3f}"],
-                ["Corneal depth (mm)", f"{self.get_corneal_depth():.3f}"],
-            ])
-
-            if center is not None:
-                apex = self.get_apex_position()
-                data.append([
-                    "Apex position (x,y,z) mm",
-                    f"({apex.x:.3f}, {apex.y:.3f}, {apex.z:.3f})",
-                ])
-
-        # ConicCornea-specific parameters
-        if isinstance(self, ConicCornea):
-            data.extend([
-                ["Anterior k (conic)", f"{self.anterior_k:.3f}"],
-                ["Posterior k (conic)", f"{self.posterior_k:.3f}"],
-            ])
+        if center is not None:
+            apex = self.get_apex_position()
+            data.append(["Apex position (x,y,z) mm", f"({apex.x:.3f}, {apex.y:.3f}, {apex.z:.3f})"])
+        data.extend(self._shape_rows())
 
         headers = ["Parameter", "Value"]
         info(f"{self.__class__.__name__} Parameters:")
@@ -946,6 +935,13 @@ class ConicCornea(Cornea):
         """
         return 1.0, 1.0, 0.0
 
+    def _shape_rows(self) -> list[list[str]]:
+        """Rows of the parameter table for the two conic constants."""
+        return [
+            ["Anterior k (conic)", f"{self.anterior_k:.3f}"],
+            ["Posterior k (conic)", f"{self.posterior_k:.3f}"],
+        ]
+
     def anterior_surface(self) -> ConicSurface:
         """The anterior conic, in the cornea's own frame. It is toric when the cornea is."""
         return ConicSurface(
@@ -990,6 +986,14 @@ class ToricCornea(ConicCornea):
     def cornea_type(self) -> str:
         """Return the type name of this cornea model."""
         return "toric"
+
+    def _shape_rows(self) -> list[list[str]]:
+        """Rows of the parameter table for the conic constants and the astigmatism of the anterior surface."""
+        return [
+            *super()._shape_rows(),
+            ["Anterior astigmatism (mm)", f"{self.anterior_astigmatism_mm:.3f}"],
+            ["Anterior astigmatism axis (deg)", f"{self.anterior_astigmatism_axis_deg:.1f}"],
+        ]
 
     def _anterior_lateral_coeffs(self) -> tuple[float, float, float]:
         """Anterior lateral quadric coefficients (axx, ayy, axy) for the two principal meridians at the axis."""

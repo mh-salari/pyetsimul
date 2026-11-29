@@ -235,6 +235,10 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `eye.set_pupil_from_contour(contour)` and `eye.register_pupil_shape(diameter, contour)` take a contour in the pupil
   plane. For an outline from the camera image, pass `backproject_contour(eye, camera, points)` as the contour.
 
+- **Fixed: `pprint` of a toric cornea did not show its astigmatism.**
+  Before, the table that `ToricCornea.pprint()` prints had the rows of a conic cornea only. Now it also has the size
+  of the anterior astigmatism in mm and its axis in degrees.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
