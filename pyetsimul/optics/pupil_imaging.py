@@ -50,42 +50,6 @@ def get_pupil_boundary_image(eye: "Eye", camera: Camera, use_refraction: bool = 
     return PupilData(boundary_points=boundary_points)
 
 
-def get_pupil_ellipse_image(eye: "Eye", camera: Camera, use_refraction: bool = True) -> PupilData:
-    """Determines pupil ellipse in camera image.
-
-    Fits ellipse to pupil boundary points to find center.
-    Uses least-squares ellipse fitting for robust center estimation.
-
-    Args:
-        eye: Eye object
-        camera: Camera object
-        use_refraction: Whether to use refraction model (default True)
-
-    Returns:
-        PupilData object containing boundary points and ellipse center
-
-    """
-    return calculate_pupil_center_methods(eye, camera, use_refraction=use_refraction, center_method="ellipse")
-
-
-def get_pupil_center_mass_image(eye: "Eye", camera: Camera, use_refraction: bool = True) -> PupilData:
-    """Determines pupil center using center of mass calculation.
-
-    Creates binary mask from boundary points and calculates centroid.
-    Provides alternative to ellipse fitting for center estimation.
-
-    Args:
-        eye: Eye object
-        camera: Camera object
-        use_refraction: Whether to use refraction model (default True)
-
-    Returns:
-        PupilData object containing boundary points and center of mass
-
-    """
-    return calculate_pupil_center_methods(eye, camera, use_refraction=use_refraction, center_method="center_of_mass")
-
-
 def calculate_pupil_center_from_boundary(
     boundary_points: list[Point2D], camera_resolution: Point2D, center_method: str = "ellipse"
 ) -> Point2D | None:

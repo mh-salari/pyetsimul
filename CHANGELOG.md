@@ -189,6 +189,11 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `pyetsimul.optics.refractions` with them. For one point or many, use `Eye.find_refracted_position` or
   `Cornea.find_refraction_batch`.
 
+- **Removed: `get_pupil_ellipse_image` and `get_pupil_center_mass_image`.**
+  Before, these two functions called `calculate_pupil_center_methods` with the center method `"ellipse"` or
+  `"center_of_mass"`. Now they are removed. Call `calculate_pupil_center_methods(eye, camera, center_method=...)` with
+  the method you want.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
