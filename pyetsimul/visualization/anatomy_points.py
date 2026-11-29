@@ -14,7 +14,7 @@ from ..types import Position3D
 def _points_over_surface(surface: Surface, n_points: int) -> np.ndarray:
     """Points spread over a surface, as an (N, 3) array.
 
-    The points lie in a grid of directions from the centre of the surface, on both sides of it. ``n_points`` is
+    The points lie in a grid of directions from the center of the surface, on both sides of it. ``n_points`` is
     the number of directions along each side of the grid.
     """
     sample_range = np.linspace(-0.8, 0.8, n_points)

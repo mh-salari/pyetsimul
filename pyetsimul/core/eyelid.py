@@ -13,7 +13,7 @@ class Eyelid:
     """Eyelids as a sphere around the eye with an elliptical opening on its front half.
 
     The opening is an ellipse in the frontal plane, between the upper and the lower lid margin. The two margins
-    are placed from the centre of the pupil. When the eye looks up or down they follow it, by the distances that
+    are placed from the center of the pupil. When the eye looks up or down they follow it, by the distances that
     Mastropietro et al. (2009) measured at seven vertical gaze angles. Beyond 30 degrees, where the measurements
     end, the distances at 30 degrees are used. The lids do not move when the eye looks sideways.
 
@@ -21,17 +21,17 @@ class Eyelid:
     because a blink is mostly a movement of the upper lid (Nyström et al., 2024).
 
     Attributes:
-        center: Centre of the sphere, in eyelid coordinates.
+        center: Center of the sphere, in eyelid coordinates.
         sphere_radius: Radius of the sphere in mm, half the axial length of the eye.
         openness: Position of the upper lid, from 0 (closed) to 1 (open).
         width: Width of the opening in mm, between the two corners of the eye.
-        upper_margin: Distance in mm from the pupil centre up to the upper lid margin, for an open eye that looks
+        upper_margin: Distance in mm from the pupil center up to the upper lid margin, for an open eye that looks
             straight ahead.
-        lower_margin: Distance in mm from the pupil centre down to the lower lid margin, for an eye that looks
+        lower_margin: Distance in mm from the pupil center down to the lower lid margin, for an eye that looks
             straight ahead.
         gaze_elevation_deg: How far the eye is turned up (positive) or down from straight ahead, in degrees. The
             eye sets it.
-        pupil_height: Height in mm of the pupil centre above the centre of the sphere. The eye sets it.
+        pupil_height: Height in mm of the pupil center above the center of the sphere. The eye sets it.
 
     Raises:
         ValueError: If the width or one of the two margins is not above 0.
@@ -54,7 +54,7 @@ class Eyelid:
                 raise ValueError(f"{name} must be above 0 mm, got {getattr(self, name)}.")
 
     def lid_margins(self) -> tuple[float, float]:
-        """Heights of the lower and the upper lid margin above the centre of the sphere, in mm."""
+        """Heights of the lower and the upper lid margin above the center of the sphere, in mm."""
         angles = EyelidDefaults.GAZE_ANGLES_DEG
         straight = angles.index(0.0)
         upper_at_gaze = np.interp(self.gaze_elevation_deg, angles, EyelidDefaults.UPPER_MARGIN_AT_GAZE)
@@ -73,7 +73,7 @@ class Eyelid:
         return float(self.width), upper - lower
 
     def ellipse_center_offset(self) -> float:
-        """Height of the centre of the ellipse above the centre of the sphere, in mm."""
+        """Height of the center of the ellipse above the center of the sphere, in mm."""
         lower, upper = self.lid_margins()
         return 0.5 * (lower + upper)
 

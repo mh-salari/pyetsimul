@@ -207,7 +207,7 @@ class Camera:
         else:
             x, dist = self._project_pinhole(pos_homogeneous)
 
-        # Convert to center-origin coordinate system: the origin is the centre of the image
+        # Convert to center-origin coordinate system: the origin is the center of the image
         resolution = self.camera_matrix.resolution
         x[0, :] -= resolution.x / 2
         x[1, :] -= resolution.y / 2
@@ -273,7 +273,7 @@ class Camera:
         optical axis, an elevation rotation about the horizontal axis and an azimuth rotation about the
         vertical axis. The azimuth term carries matching (both-negative) off-diagonal signs, so it is not a
         pure rotation: it scales the image as well as turning it, magnifying points more the further they
-        fall from the centre. This is the projection of gkaModelEye (``projectToImagePlane.m``), which the
+        fall from the center. This is the projection of gkaModelEye (``projectToImagePlane.m``), which the
         mode reproduces. Everything else is an ordinary pinhole without lens distortion.
 
         Args:
@@ -312,7 +312,7 @@ class Camera:
         return projected[:2, :] / depth, depth
 
     def _aim_fick(self, eye: "Eye") -> None:
-        """Configure the FickRotation projection aimed at ``eye``'s rotation centre.
+        """Configure the FickRotation projection aimed at ``eye``'s rotation center.
 
         The rotation and the reference-frame translation are derived from this camera's own world position
         and the eye -- nothing precomputed is supplied -- and the camera's intrinsic is used as-is. The
@@ -330,12 +330,12 @@ class Camera:
             )
         origin = np.array([eye.placement.x, eye.placement.y, eye.placement.z], dtype=float)
         camera = np.array([self.position.x, self.position.y, self.position.z], dtype=float)
-        centre = eye.rotation_centre
-        target = np.array([centre.x, centre.y, centre.z], dtype=float)
+        center = eye.rotation_center
+        target = np.array([center.x, center.y, center.z], dtype=float)
         translation = _REFERENCE_AXES @ (camera - origin)
         rotation = _fick_rotation_angles(translation, _REFERENCE_AXES @ (target - origin))
         self._set_fick_projection(eye.placement, rotation, list(translation), self.camera_matrix.matrix)
-        self.pan_tilt(centre)
+        self.pan_tilt(center)
 
     def unproject(
         self, image_points: Point2D | list[Point2D], distance: float | np.ndarray
@@ -494,7 +494,7 @@ class Camera:
 
         By default the camera is oriented (pan-tilt) toward a 3D ``target`` point, which the ordinary
         projection then uses. With ``mode='fick'`` the camera is instead given the FickRotation projection
-        aimed at an ``Eye``'s rotation centre, derived from the camera's own position and intrinsic.
+        aimed at an ``Eye``'s rotation center, derived from the camera's own position and intrinsic.
 
         The camera pans and tilts from the orientation it had before it was first aimed, or from the
         orientation set on it since, so the result does not depend on where it was aimed before. The aimed
@@ -688,7 +688,7 @@ class Camera:
         """Serialize to dictionary representation."""
         return {
             "position": self.position.serialize(),
-            # Taken from trans, not from the orientation getter, which normalises the columns and so
+            # Taken from trans, not from the orientation getter, which normalizes the columns and so
             # changes their last bits.
             "orientation": self.trans[:3, :3].tolist(),
             "resolution": self.camera_matrix.resolution.serialize(),

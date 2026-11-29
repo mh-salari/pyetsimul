@@ -17,7 +17,7 @@ from pyetsimul.visualization import plot_eye_anatomy
 
 OPENNESS = [1.0, 0.6, 0.3]  # fraction the eyelid is open
 base = get_eye_model("PyEtSimul")
-# Positions are in millimetres; +x right, +y depth, +z up.
+# Positions are in millimeters; +x right, +y depth, +z up.
 target = Position3D(10, 10, -10)  # one gaze direction, shared by all three eyes
 
 fig = plt.figure(figsize=(15, 5.5))

@@ -579,13 +579,13 @@ class RealisticPupil(Pupil):
 class ContourPupil(Pupil):
     """Pupil with an explicit, arbitrary boundary -- e.g. a measured pupil contour.
 
-    The boundary is stored as 2-D offsets from the pupil centre in the pupil plane, normalised to unit
+    The boundary is stored as 2-D offsets from the pupil center in the pupil plane, normalized to unit
     mean radius; the diameter then scales them. Unlike EllipticalPupil (parametric) and RealisticPupil
     (Fourier), this accepts any closed outline, so a measured pupil boundary can be used directly.
 
     Args:
-        pos_pupil: Centre position.
-        contour: (N, 2) boundary points in the pupil plane (any scale/offset; recentred + normalised here).
+        pos_pupil: Center position.
+        contour: (N, 2) boundary points in the pupil plane (any scale/offset; recentered + normalized here).
         n: Boundary-point count (defaults to len(contour)).
 
     """
@@ -596,8 +596,8 @@ class ContourPupil(Pupil):
         contour: np.ndarray,
         n: int | None = None,
     ) -> None:
-        """Initialise from an explicit boundary; the contour is recentred and normalised to unit mean radius."""
-        # A copy, because the recentring below is done in place and must not reach the caller's array.
+        """Initialize from an explicit boundary; the contour is recentered and normalized to unit mean radius."""
+        # A copy, because the recentering below is done in place and must not reach the caller's array.
         pts = np.array(contour, dtype=float).reshape(-1, 2)
         pts -= pts.mean(axis=0)
         mean_radius = float(np.hypot(pts[:, 0], pts[:, 1]).mean())
@@ -650,7 +650,7 @@ class ContourPupil(Pupil):
         """Deserialize from dictionary representation."""
         unit = np.array(data["unit_contour"], dtype=float)
         pupil = cls(pos_pupil=Position3D.deserialize(data["pos_pupil"]), contour=unit, n=data["n"])
-        # The constructor recentres and rescales its contour, which changes the last digits; the saved
+        # The constructor recenters and rescales its contour, which changes the last digits; the saved
         # shape and radius are taken as they are.
         pupil._unit = unit
         pupil._radius = data["radius"]

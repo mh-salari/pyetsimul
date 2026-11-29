@@ -134,7 +134,7 @@ Other studies measured the orientation of the cornea in other ways and found oth
      - Axis of an ellipsoid fitted to the cornea, from the keratometric axis
      - 2.34° (right eyes), 2.37° (left eyes)
    * - Abass et al. (2018) [10], 2040 eyes
-     - Geometric axis of the levelled corneal topography, from the axis of the instrument
+     - Geometric axis of the leveled corneal topography, from the axis of the instrument
      - 3.4° to 5.4° (right eyes) and 1.5° to 2.3° (left eyes), depending on the population
 
 To use other angles, or a cornea without tilt, give the eye model another ``CornealTilt``:

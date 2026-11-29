@@ -1,10 +1,10 @@
-"""Generate a labelled dataset: render an eye across many gaze targets and save it to disk.
+"""Generate a labeled dataset: render an eye across many gaze targets and save it to disk.
 
 The simulator can produce a whole dataset in one call. DataGenerationStrategy renders the eye through the camera
 at every point of a variation and records the pupil and glint observations together with the ground-truth gaze.
 A TargetPositionVariation sweeps the gaze target over a grid on the screen (an EyePositionVariation would instead
 sweep the head/eye position). The result is written to JSON, and load_experiment_data reads it back: the
-labelled data a gaze-mapping or evaluation step would consume.
+labeled data a gaze-mapping or evaluation step would consume.
 """
 
 from pathlib import Path
@@ -18,15 +18,15 @@ from pyetsimul.types import Position3D
 # execute() renders in parallel with multiprocessing; the __main__ guard keeps spawned workers from re-running this
 # file on import (the default start method is spawn on macOS and Windows).
 if __name__ == "__main__":
-    # A generic screen-based eye-tracking setup. Distances in millimetres; frame centred on the screen:
+    # A generic screen-based eye-tracking setup. Distances in millimeters; frame centered on the screen:
     # +x right, +y from the screen toward the eye, +z up.
     SCREEN_W, SCREEN_H = 380.0, 300.0  # the display the eye looks at
     OUTPUT_DIR = Path(__file__).parent / "outputs"
 
     base = get_eye_model("PyEtSimul")
     eye = Eye(model=base)
-    eye.position = Position3D(0.0, 700.0, 50.0)  # in front of the screen (+y), a little above its centre
-    # At rest the eye looks at the screen centre, with +z as its up direction.
+    eye.position = Position3D(0.0, 700.0, 50.0)  # in front of the screen (+y), a little above its center
+    # At rest the eye looks at the screen center, with +z as its up direction.
     eye.set_rest_orientation_at_target(Position3D(0.0, 0.0, 0.0), up=Position3D(0.0, 0.0, 1.0))
 
     camera = Camera()
@@ -40,7 +40,7 @@ if __name__ == "__main__":
         eyes=[eye],
         cameras=[camera],
         lights=[light],
-        gaze_target=Position3D(0.0, 0.0, 0.0),  # nominal fixation (screen centre); each variation point overrides it
+        gaze_target=Position3D(0.0, 0.0, 0.0),  # nominal fixation (screen center); each variation point overrides it
         experiment_name="gaze_grid",
         output_dir=OUTPUT_DIR,
     )
@@ -56,6 +56,6 @@ if __name__ == "__main__":
     result = data_gen.execute(gaze_grid)
     print(f"generated {result['total_measurements']} measurements, saved to {result['saved_files']}")
 
-    # Read the saved dataset back: the labelled pupil/glint observations a later step would consume.
+    # Read the saved dataset back: the labeled pupil/glint observations a later step would consume.
     loaded = load_experiment_data("gaze_grid", OUTPUT_DIR)
     print(f"loaded {loaded['total_measurements']} measurements from {OUTPUT_DIR}")

@@ -49,7 +49,7 @@ def pupil_points_seen(eye: Eye) -> int:
 
 
 def test_default_opening_at_straight_gaze() -> None:
-    """At straight gaze the lid margins are 4.1 mm above and 6.6 mm below the pupil centre, 32.7 mm apart in width."""
+    """At straight gaze the lid margins are 4.1 mm above and 6.6 mm below the pupil center, 32.7 mm apart in width."""
     lid = eyelid(pupil_height=0.2)
     assert lid.width == pytest.approx(32.7)
     lower, upper = lid.lid_margins()
@@ -64,7 +64,7 @@ def test_default_opening_at_straight_gaze() -> None:
 def test_lid_margins_follow_the_pupil_as_measured(
     gaze_deg: float, upper_distance: float, lower_distance: float
 ) -> None:
-    """At each gaze angle the margins are at the measured distances from the pupil centre, with lines in between."""
+    """At each gaze angle the margins are at the measured distances from the pupil center, with lines in between."""
     pupil_height = 9.0 * np.sin(np.radians(gaze_deg))
     lower, upper = eyelid(gaze_elevation_deg=gaze_deg, pupil_height=pupil_height).lid_margins()
     assert upper - pupil_height == pytest.approx(upper_distance)

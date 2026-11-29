@@ -1,4 +1,4 @@
-"""The pupil of an eye in the image of a camera, with its outline, its centre and its size."""
+"""The pupil of an eye in the image of a camera, with its outline, its center and its size."""
 
 import warnings
 from typing import TYPE_CHECKING
@@ -42,20 +42,20 @@ def find_refracted_positions(eye: "Eye", viewpoint: Position3D, points: np.ndarr
 def get_pupil_image(
     eye: "Eye", camera: "Camera", use_refraction: bool = True, center_method: str = "ellipse"
 ) -> PupilData:
-    """Find the pupil of an eye in the image of a camera, as its outline and its centre.
+    """Find the pupil of an eye in the image of a camera, as its outline and its center.
 
     The points of the pupil outline are refracted at the cornea and projected into the image. A point is kept
-    when the camera sees it through the visible cornea and it falls inside the image. The centre is found from
+    when the camera sees it through the visible cornea and it falls inside the image. The center is found from
     the kept points.
 
     Args:
         eye: The eye.
         camera: The camera that images the eye.
         use_refraction: Whether the cornea refracts the outline. Without it, the outline is projected directly.
-        center_method: How the centre is found from the outline: "ellipse", "convex_hull" or "center_of_mass".
+        center_method: How the center is found from the outline: "ellipse", "convex_hull" or "center_of_mass".
 
     Returns:
-        PupilData with the outline as a list of Point2D and with the centre. Both are None when no point of the
+        PupilData with the outline as a list of Point2D and with the center. Both are None when no point of the
         outline is in the image.
 
     Raises:
@@ -306,7 +306,7 @@ def image_jacobian(
         eye: Eye object providing the corneal refraction and current orientation.
         camera: "Camera" object to project into.
         eye_frame_point: Point in eye-frame coordinates at which to evaluate the Jacobian.
-        epsilon: Central-difference step in millimetres (default 0.05).
+        epsilon: Central-difference step in millimeters (default 0.05).
 
     Returns:
         2x3 Jacobian array, or None if any perturbed point fails to project.
@@ -332,10 +332,10 @@ def image_jacobian(
 
 
 def fit_ellipse(points: np.ndarray) -> tuple[float, float, float, float, float] | None:
-    """(centre x, centre y, major axis, minor axis, angle in degrees) of the least-squares ellipse.
+    """(center x, center y, major axis, minor axis, angle in degrees) of the least-squares ellipse.
 
     Direct conic fit under the constraint that keeps the solution an ellipse, so any point set that
-    determines one is fitted without iteration. The coordinates are centred and scaled first, because
+    determines one is fitted without iteration. The coordinates are centered and scaled first, because
     the conic design matrix on raw pixel values is ill-conditioned.
 
     Returns None only when the points determine no ellipse: fewer than five of them, or a singular
@@ -345,11 +345,11 @@ def fit_ellipse(points: np.ndarray) -> tuple[float, float, float, float, float] 
     if points.shape[0] < MIN_ELLIPSE_POINTS:
         return None
     origin = points.mean(axis=0)
-    centred = points - origin
-    scale = float(np.sqrt((centred**2).sum(axis=1)).max())
+    centered = points - origin
+    scale = float(np.sqrt((centered**2).sum(axis=1)).max())
     if not np.isfinite(scale) or scale <= 0:
         return None
-    x, y = (centred / scale).T
+    x, y = (centered / scale).T
 
     quadratic = np.column_stack([x * x, x * y, y * y])
     linear = np.column_stack([x, y, np.ones_like(x)])
@@ -372,25 +372,25 @@ def fit_ellipse(points: np.ndarray) -> tuple[float, float, float, float, float] 
     discriminant = b * b - 4.0 * a * c
     if not np.isfinite(discriminant) or discriminant == 0:
         return None
-    centre_x = (2.0 * c * d - b * e) / discriminant
-    centre_y = (2.0 * a * e - b * d) / discriminant
+    center_x = (2.0 * c * d - b * e) / discriminant
+    center_y = (2.0 * a * e - b * d) / discriminant
 
     # In the eigenbasis of the quadratic form the conic is curvature[i] * u[i]^2 = -constant, so each
     # eigenvector carries a semi-axis of sqrt(-constant / curvature[i]) and the major axis is simply the
     # longer of the two. Reading both from one decomposition keeps the axes and the angle consistent
     # whichever overall sign the conic solution came back with.
-    constant = a * centre_x**2 + b * centre_x * centre_y + c * centre_y**2 + d * centre_x + e * centre_y + f
+    constant = a * center_x**2 + b * center_x * center_y + c * center_y**2 + d * center_x + e * center_y + f
     curvature, directions = np.linalg.eigh(np.array([[a, b / 2.0], [b / 2.0, c]]))
     squared = -constant / curvature
     if np.any(squared <= 0) or not np.all(np.isfinite(squared)):
         return None
     semi_axes = np.sqrt(squared)
     major = int(np.argmax(semi_axes))
-    if not (np.isfinite(centre_x) and np.isfinite(centre_y)):
+    if not (np.isfinite(center_x) and np.isfinite(center_y)):
         return None
     return (
-        float(origin[0] + scale * centre_x),
-        float(origin[1] + scale * centre_y),
+        float(origin[0] + scale * center_x),
+        float(origin[1] + scale * center_y),
         float(2.0 * scale * semi_axes[major]),
         float(2.0 * scale * semi_axes[1 - major]),
         float(np.degrees(np.arctan2(directions[1, major], directions[0, major])) % 180.0),
@@ -398,7 +398,7 @@ def fit_ellipse(points: np.ndarray) -> tuple[float, float, float, float, float] 
 
 
 def _safe_ellipse_center(points: np.ndarray) -> tuple[float, float] | None:
-    """Centre (x, y) of the least-squares ellipse, or None when the points determine none."""
+    """Center (x, y) of the least-squares ellipse, or None when the points determine none."""
     fitted = fit_ellipse(points)
     return None if fitted is None else (fitted[0], fitted[1])
 

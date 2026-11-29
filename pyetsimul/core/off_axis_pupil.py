@@ -1,10 +1,10 @@
 """Static off-axis pupil position.
 
-The centre of a real pupil does not sit on the eye's optical axis. Relative to the limbus centre it is
+The center of a real pupil does not sit on the eye's optical axis. Relative to the limbus center it is
 displaced nasally and superiorly, on average by 0.148 mm and 0.083 mm at a pupil diameter of 6.37 mm, with
 0.12 to 0.15 mm of between-subject variation (Yang, Thompson & Burns 2002). The displacement set here is fixed
-and does not change with pupil size, which separates it from pupil decentration, the size-dependent centre shift
-modelled in pupil_decentration.py.
+and does not change with pupil size, which separates it from pupil decentration, the size-dependent center shift
+modeled in pupil_decentration.py.
 
 References:
     Yang Y, Thompson K & Burns SA. Pupil location under mesopic, photopic, and pharmacologically dilated
@@ -21,10 +21,10 @@ from .default_configs import PupilDefaults
 
 @dataclass
 class OffAxisPupilConfig:
-    """Static displacement of the pupil centre from its on-axis base position.
+    """Static displacement of the pupil center from its on-axis base position.
 
     The displacement is fixed and does not change with pupil size, which separates it from the size-dependent
-    pupil decentration modelled in pupil_decentration.py. It has a lateral part in the eye-local frame and an
+    pupil decentration modeled in pupil_decentration.py. It has a lateral part in the eye-local frame and an
     axial part along the optical axis.
 
     By default the lateral nasal magnitude is signed by eye side: nasal points toward the nose, so it is +x for
@@ -35,7 +35,7 @@ class OffAxisPupilConfig:
     along the optical axis (its depth behind the cornea) and is the same for both eyes.
 
     Attributes:
-        enabled: Whether the displacement is applied. On by default, since a real pupil centre does not sit
+        enabled: Whether the displacement is applied. On by default, since a real pupil center does not sit
             on the optical axis; set it False to place the pupil on the axis.
         nasal_mm: Nasal displacement by default, or the eye-local +x offset when raw, in mm. Filled from the
             population mean (Yang, Thompson & Burns 2002) by resolve_defaults() when enabled and left None.
@@ -63,7 +63,7 @@ class OffAxisPupilConfig:
             self.superior_mm = PupilDefaults.OFFSET_FROM_LIMBUS[1]
 
     def offset_for_eye(self, which_eye: str) -> Position3D:
-        """Eye-local pupil-centre offset (mm) for the given eye side; zero when disabled.
+        """Eye-local pupil-center offset (mm) for the given eye side; zero when disabled.
 
         The nasal magnitude is negated for the right eye unless raw is set; superior is +y throughout.
         """

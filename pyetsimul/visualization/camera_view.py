@@ -1,6 +1,6 @@
 """Draw what a camera sees of one or more eyes.
 
-Shows the pupil outline, the pupil centre, and the corneal reflections (glints) in image-pixel coordinates.
+Shows the pupil outline, the pupil center, and the corneal reflections (glints) in image-pixel coordinates.
 """
 
 from typing import TYPE_CHECKING
@@ -46,7 +46,7 @@ def plot_camera_view_of_eye(
 ) -> None:
     """Plot camera views of eyes.
 
-    Shows what each camera sees - the pupil, its centre, and the glints (corneal reflections) - in image
+    Shows what each camera sees - the pupil, its center, and the glints (corneal reflections) - in image
     pixels. Works with a plain image from ``camera.take_image(eye, lights)`` (one pupil and the image's own
     ``corneal_reflections``) and with the 3D-setup path, which attaches several eyes' pupils and glints to one
     image as ``pupil_boundaries``, ``pupil_centers`` and ``corneal_reflections_per_eye``. The glints are always
@@ -57,7 +57,7 @@ def plot_camera_view_of_eye(
         cameras: Camera object or list of Camera objects
         ax: Optional matplotlib axis
         eye_colors: Optional list of colors for the eyes.
-        camera_colors: Per-camera color for the pupil and centre (distinguishes the models when overlaid).
+        camera_colors: Per-camera color for the pupil and center (distinguishes the models when overlaid).
         zoom: Fit the axes to the drawn pupil and glints with a margin, instead of the full sensor.
         margin: Fraction of the feature span to pad around it when zoom is True.
         pupil_fill_color: Fill color inside the pupil contour; None (the default) draws an outline only.
@@ -67,11 +67,11 @@ def plot_camera_view_of_eye(
             apart models that share the frame). When None, each glint takes its light's color.
         pupil_linestyles: Per-camera pupil-outline line style (e.g. "-", ":", "--"); helps tell apart pupils
             that overlap. Defaults to solid for all.
-        center_markers: Per-camera centre marker (e.g. "+", "x", "o"); helps tell apart centres that overlap.
+        center_markers: Per-camera center marker (e.g. "+", "x", "o"); helps tell apart centers that overlap.
             Defaults to "+" for all.
-        alpha: Opacity of the drawn features; below 1 lets overlapping pupils/centres/glints show through.
-        linewidth: Line width for the pupil outline and centre marker (kept thin by default).
-        marker_size: Scatter size for the centre marker and glint star (kept small by default).
+        alpha: Opacity of the drawn features; below 1 lets overlapping pupils/centers/glints show through.
+        linewidth: Line width for the pupil outline and center marker (kept thin by default).
+        marker_size: Scatter size for the center marker and glint star (kept small by default).
         legend: Whether to add a legend. Turn off when several views are overlaid and the caller labels them.
 
     """
@@ -119,8 +119,8 @@ def plot_camera_view_of_eye(
             centers = [camera_image.pupil_center]
 
         for eye_idx, (boundary, center) in enumerate(zip(boundaries, centers, strict=False)):
-            # Colour by camera when several share the frame, by eye when one camera shows several, else neutral.
-            # The pupil and centre share this colour so a model reads as one set.
+            # Color by camera when several share the frame, by eye when one camera shows several, else neutral.
+            # The pupil and center share this color so a model reads as one set.
             if pupil_edge_color is not None:
                 identity_color = pupil_edge_color
             elif multi_camera:
@@ -159,7 +159,7 @@ def plot_camera_view_of_eye(
                     marker=center_marker,
                     linewidth=linewidth,
                     alpha=alpha,
-                    label="Centre",
+                    label="Center",
                     zorder=4,
                 )
                 feature_x.append(center_img[0])

@@ -21,7 +21,7 @@ A ``PolynomialDescriptor`` gives the polynomial a name and lists its terms:
        orders=[3, 3, [2, 1], [1, 2], 2, 2, [1, 1], 1, 1, 0],
    )
 
-``x`` and ``y`` are the components of the normalised pupil-glint vector. ``terms`` and ``orders``
+``x`` and ``y`` are the components of the normalized pupil-glint vector. ``terms`` and ``orders``
 must have the same length. Each pair of entries defines one term.
 
 Terms and Orders
@@ -107,7 +107,7 @@ data generation, and the evaluation tools:
 
    eye = Eye(model=get_eye_model("PyEtSimul"))
    eye.position = Position3D(0.0, 700.0, 50.0)
-   # At rest the eye looks at the screen centre, with +z as its up direction.
+   # At rest the eye looks at the screen center, with +z as its up direction.
    eye.set_rest_orientation_at_target(Position3D(0.0, 0.0, 0.0), up=Position3D(0.0, 0.0, 1.0))
 
    camera = Camera()

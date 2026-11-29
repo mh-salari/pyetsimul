@@ -77,7 +77,7 @@ def compute_glint_diameter(
 
     """
     # Distance of the reflection point from the corneal axis, which is the z axis of the cornea's own frame
-    # through the cornea centre.
+    # through the cornea center.
     local = np.linalg.solve(np.asarray(cornea_transform, dtype=float), np.array([cr_pos.x, cr_pos.y, cr_pos.z, 1.0]))
     axis_distance_squared = (local[0] - cornea.center.x) ** 2 + (local[1] - cornea.center.y) ** 2
     conic_constant = 0.0 if cornea.cornea_type == "spherical" else cornea.anterior_k

@@ -20,13 +20,13 @@ from pyetsimul.visualization.interactive_gaze_plot import create_interactive_gaz
 # execute() renders in parallel with multiprocessing; the __main__ guard keeps spawned workers from re-running this
 # file on import (the default start method is spawn on macOS and Windows).
 if __name__ == "__main__":
-    # A generic screen-based eye-tracking setup. Distances in millimetres; frame centred on the screen:
+    # A generic screen-based eye-tracking setup. Distances in millimeters; frame centered on the screen:
     # +x right, +y from the screen toward the eye, +z up.
     SCREEN_W, SCREEN_H = 380.0, 300.0  # the display the eye looks at
     CAL_HW = 0.88 * SCREEN_W / 2  # the HV9 grid spans 88% x 83% of the screen
     CAL_HH = 0.83 * SCREEN_H / 2
 
-    # HV9 calibration targets on the screen plane (y = 0): centre, 4 edge midpoints, 4 corners.
+    # HV9 calibration targets on the screen plane (y = 0): center, 4 edge midpoints, 4 corners.
     HV9 = [
         Position3D(0.0, 0.0, 0.0),
         Position3D(0.0, 0.0, CAL_HH),
@@ -41,8 +41,8 @@ if __name__ == "__main__":
 
     base = get_eye_model("PyEtSimul")
     eye = Eye(model=base)
-    eye.position = Position3D(0.0, 700.0, 50.0)  # in front of the screen (+y), a little above its centre
-    # At rest the eye looks at the screen centre, with +z as its up direction.
+    eye.position = Position3D(0.0, 700.0, 50.0)  # in front of the screen (+y), a little above its center
+    # At rest the eye looks at the screen center, with +z as its up direction.
     eye.set_rest_orientation_at_target(Position3D(0.0, 0.0, 0.0), up=Position3D(0.0, 0.0, 1.0))
 
     camera = Camera()

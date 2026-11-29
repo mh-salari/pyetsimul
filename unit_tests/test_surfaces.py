@@ -34,7 +34,7 @@ def conic_equation(surface: ConicSurface, points: np.ndarray) -> np.ndarray:
 
 
 def test_ray_from_outside_meets_the_near_side_of_a_sphere() -> None:
-    """A ray that points at the centre of a sphere meets it one radius in front of the centre."""
+    """A ray that points at the center of a sphere meets it one radius in front of the center."""
     origin = CENTER + np.array([0.0, 0.0, -50.0])
     points, meets = SPHERE.intersect(origin[None, :], np.array([[0.0, 0.0, 1.0]]))
     assert meets[0]
@@ -47,7 +47,7 @@ def test_ray_from_outside_meets_the_near_side_of_a_sphere() -> None:
         ([0.0, 0.0, -2.0], [0.0, 0.0, 1.0], 1.0, [0.0, 0.0, -1.0]),  # the near side, from outside
         ([0.0, 0.0, -0.5], [0.0, 0.0, 1.0], 1.0, [0.0, 0.0, 1.0]),  # the far side, from inside
         ([0.0, 1.0, -2.0], [0.0, 0.0, 1.0], 1.0, [0.0, 1.0, 0.0]),  # a ray that only touches the sphere
-        ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 2.0, [2.0, 0.0, 0.0]),  # from the centre
+        ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 2.0, [2.0, 0.0, 0.0]),  # from the center
         ([0.0, 0.0, -3.0], [0.0, 0.0, 2.0], 1.0, [0.0, 0.0, -1.0]),  # a direction of length 2
     ],
 )
@@ -62,7 +62,7 @@ def test_crossings_of_a_sphere_equal_the_matlab_values(
 
 
 def test_ray_from_inside_meets_the_sphere_in_front_of_it() -> None:
-    """A ray that starts at the centre of a sphere meets it one radius along its direction."""
+    """A ray that starts at the center of a sphere meets it one radius along its direction."""
     d = directions()
     points, meets = SPHERE.intersect(np.broadcast_to(CENTER, d.shape), d)
     assert meets.all()
@@ -84,8 +84,8 @@ def test_direction_of_a_ray_need_not_have_length_1() -> None:
     npt.assert_allclose(short, long, atol=1e-12)
 
 
-def test_sphere_normal_points_away_from_the_centre() -> None:
-    """The normal of a sphere at a point is the direction from the centre to that point."""
+def test_sphere_normal_points_away_from_the_center() -> None:
+    """The normal of a sphere at a point is the direction from the center to that point."""
     d = directions()
     points, _ = SPHERE.point_along(d)
     npt.assert_allclose(np.linalg.norm(points - CENTER, axis=1), RADIUS, atol=1e-12)
@@ -99,7 +99,7 @@ def test_sphere_normal_points_away_from_the_centre() -> None:
 
 @pytest.mark.parametrize("surface", [CONIC, TORIC], ids=["conic", "toric"])
 def test_points_of_a_conic_satisfy_its_equation(surface: ConicSurface) -> None:
-    """The points that rays meet, and the points in a direction from the centre, lie on the conic."""
+    """The points that rays meet, and the points in a direction from the center, lie on the conic."""
     d = directions()
     along, found = surface.point_along(d)
     assert found.all()
@@ -114,14 +114,14 @@ def test_points_of_a_conic_satisfy_its_equation(surface: ConicSurface) -> None:
 
 
 def test_point_along_lies_in_the_given_direction() -> None:
-    """The point of a conic in a direction from its centre lies on that side of the centre."""
+    """The point of a conic in a direction from its center lies on that side of the center."""
     d = directions()
     points, _ = TORIC.point_along(d)
     npt.assert_allclose(unit_rows(points - TORIC.center), d, atol=1e-12)
 
 
 def test_apex_of_a_conic() -> None:
-    """The apex lies R / (1 + k) in front of the centre, and the surface faces straight forward there."""
+    """The apex lies R / (1 + k) in front of the center, and the surface faces straight forward there."""
     apex, found = CONIC.point_along(np.array([[0.0, 0.0, -1.0]]))
     assert found[0]
     npt.assert_allclose(apex[0], CENTER - np.array([0.0, 0.0, RADIUS / (1.0 - 0.25)]), atol=1e-12)
@@ -130,7 +130,7 @@ def test_apex_of_a_conic() -> None:
 
 @pytest.mark.parametrize("surface", [CONIC, TORIC], ids=["conic", "toric"])
 def test_conic_normal_is_perpendicular_to_the_surface(surface: ConicSurface) -> None:
-    """The normal has length 1, points away from the centre, and is perpendicular to steps along the surface."""
+    """The normal has length 1, points away from the center, and is perpendicular to steps along the surface."""
     d = directions()
     points, _ = surface.point_along(d)
     normals = surface.normal(points)

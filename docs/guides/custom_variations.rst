@@ -84,7 +84,7 @@ Running a Sweep
    if __name__ == "__main__":
        eye = Eye(model=get_eye_model("PyEtSimul").copy(cornea=ConicCornea()))
        eye.position = Position3D(0.0, 700.0, 50.0)
-       # At rest the eye looks at the screen centre, with +z as its up direction.
+       # At rest the eye looks at the screen center, with +z as its up direction.
        eye.set_rest_orientation_at_target(Position3D(0.0, 0.0, 0.0), up=Position3D(0.0, 0.0, 1.0))
 
        camera = Camera()

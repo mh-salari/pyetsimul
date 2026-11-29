@@ -25,12 +25,12 @@ PyEtSimul represents a video-based eye tracker as a 3D scene of eyes, cameras an
 
 - **Eye models** — named models (`"PyEtSimul"`, `"et_simul"`, `"gkaModelEye"`) selected by name, or your own via the immutable `EyeModel`.
 - **Cornea** — spherical, conic and toric surfaces, with an optional posterior surface.
-- **Pupil** — elliptical and realistic (Wyatt, 1995) shapes, plus pupil-size decentration (the pupil centre shifts as pupil size changes).
+- **Pupil** — elliptical and realistic (Wyatt, 1995) shapes, plus pupil-size decentration (the pupil center shifts as pupil size changes).
 - **Eyelids** — an adjustable lid that occludes the pupil.
 - **Glints** — corneal reflections of one or more lights, with optional detection noise.
 - **Camera** — a pinhole model, or a full OpenCV camera with intrinsics and lens distortion.
 - **Gaze models** — polynomial, Stampe (1993), homography-normalization, and custom mappings.
-- **Datasets and evaluation** — generate labelled pupil/glint observations across gaze targets and parameter variations, and score calibration and gaze accuracy.
+- **Datasets and evaluation** — generate labeled pupil/glint observations across gaze targets and parameter variations, and score calibration and gaze accuracy.
 
 ## Installation
 
@@ -73,7 +73,7 @@ python3 -m pip install -e .
 
 ## Quickstart
 
-Distances are in millimetres, in a right-handed frame: +x right, +y depth (away from the camera), +z up.
+Distances are in millimeters, in a right-handed frame: +x right, +y depth (away from the camera), +z up.
 
 ```python
 from pyetsimul.core import Camera, Eye, Light
@@ -92,7 +92,7 @@ light = Light(position=Position3D(100, 0, 0))  # the glint is this light's refle
 eye.look_at(Position3D(-50, 0, 50))  # fixate a point in the world
 
 image = camera.take_image(eye, [light])
-print(image.pupil_center)             # pupil centre in image pixels
+print(image.pupil_center)             # pupil center in image pixels
 print(image.corneal_reflections[0])   # glint in image pixels
 ```
 
@@ -102,7 +102,7 @@ The `examples/` directory is an ordered, self-contained series. Start at `01`, o
 
 | Example | What you learn |
 | --- | --- |
-| `01_hello_PyEtSimul` | build a scene (Eye, Camera, Light) and read the pupil centre + glint |
+| `01_hello_PyEtSimul` | build a scene (Eye, Camera, Light) and read the pupil center + glint |
 | `02_visualize_setup` | interactive 3D scene + camera view (move the eye and target live) |
 | `03_eye_models` | the named models "PyEtSimul" / "et_simul" / "gkaModelEye" side by side |
 | `04_cornea_models` | spherical vs conic vs toric cornea |
@@ -112,16 +112,16 @@ The `examples/` directory is an ordered, self-contained series. Start at `01`, o
 | `08_camera_distortion` | pinhole vs a real OpenCV lens (intrinsics + distortion) |
 | `09_two_eyes_one_camera` | a binocular pair imaged by one camera |
 | `10_two_eyes_two_cameras` | a binocular pair imaged by two cameras |
-| `11_generate_dataset` | render a gaze grid and save/load a labelled dataset |
+| `11_generate_dataset` | render a gaze grid and save/load a labeled dataset |
 | `12_calibrate` | calibrate a gaze model on an HV9 grid and measure accuracy (interactive) |
 | `13_validate` | gaze accuracy across the screen and as the head moves |
-| `14_custom_eye_model` | build a custom `EyeModel` from scratch (cornea, kappa, look-at, rotation centre), then derive a variant with `copy()` |
+| `14_custom_eye_model` | build a custom `EyeModel` from scratch (cornea, kappa, look-at, rotation center), then derive a variant with `copy()` |
 | `15_custom_gaze_model` | register a custom polynomial gaze model |
 | `16_custom_variation` | sweep any eye parameter (built-in or a custom `GenericEyeVariation`) |
 
 ## Validation
 
-PyEtSimul reproduces two independent eye models 1:1: the original et_simul (this is a Python port of it) and the gkaModelEye schematic eye. The `validation/` directory holds the MATLAB references and the tests that assert the simulated pupil centre and glint match them at each gaze target.
+PyEtSimul reproduces two independent eye models 1:1: the original et_simul (this is a Python port of it) and the gkaModelEye schematic eye. The `validation/` directory holds the MATLAB references and the tests that assert the simulated pupil center and glint match them at each gaze target.
 
 ## Citation
 

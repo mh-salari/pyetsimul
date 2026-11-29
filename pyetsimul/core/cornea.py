@@ -114,7 +114,7 @@ class Cornea(ABC):
     # set it False for a single-surface cornea.
     use_posterior_surface: bool = True
 
-    # When True, a thin tear film is modelled as a third refracting surface in front of the anterior cornea
+    # When True, a thin tear film is modeled as a third refracting surface in front of the anterior cornea
     # (air -> tears -> cornea): the anterior shape shifted forward by ``tear_film_thickness`` mm, with
     # ``tear_refractive_index`` between air and the cornea. Requires use_posterior_surface. It lowers the
     # anterior surface's outside index from the cornea to the tears, reducing the corneal magnification of
@@ -123,17 +123,17 @@ class Cornea(ABC):
     tear_film_thickness: float = CorneaDefaults.TEAR_FILM_THICKNESS
     tear_refractive_index: float = CorneaDefaults.TEAR_REFRACTIVE_INDEX
 
-    # Which corneal point is held at a fixed eye-local depth: the apex or the curvature centre.
+    # Which corneal point is held at a fixed eye-local depth: the apex or the curvature center.
     # "apex" fixes the apex at the eye-local origin (z=0), so the eye-local origin IS the corneal apex,
     # and the apex depth is independent of the corneal radius and shape. "center" fixes the curvature
-    # centre at a radius-scaled depth (via CENTER_TO_ROTATION) and derives the apex, so the apex moves
+    # center at a radius-scaled depth (via CENTER_TO_ROTATION) and derives the apex, so the apex moves
     # with the radius.
     placement_convention: str = "apex"
 
-    # Rotation of the corneal surfaces about the centre of curvature of the anterior surface, from the cornea's own
+    # Rotation of the corneal surfaces about the center of curvature of the anterior surface, from the cornea's own
     # frame to eye-local coordinates, or None for a cornea on the eye axis. The eye sets it from its model's corneal
     # tilt. Both surfaces turn as a rigid body, so the rotation reorients the refraction of the pupil and the
-    # reflection of the glint. The centre of curvature stays on the eye axis, and the limbus does not move.
+    # reflection of the glint. The center of curvature stays on the eye axis, and the limbus does not move.
     _rotation_matrix: np.ndarray | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self, center_init: Position3D | None) -> None:
@@ -156,7 +156,7 @@ class Cornea(ABC):
         self._center = value
 
     def serialize(self) -> dict:
-        """Serialize to dictionary representation: the cornea type, every field, and the centre if it is set."""
+        """Serialize to dictionary representation: the cornea type, every field, and the center if it is set."""
         data = {"cornea_type": self.cornea_type}
         data.update({
             cornea_field.name: getattr(self, cornea_field.name) for cornea_field in fields(self) if cornea_field.init
@@ -194,7 +194,7 @@ class Cornea(ABC):
     # ---------------------------------------------------------------------------
 
     def _set_rotation(self, rotation: np.ndarray | None) -> None:
-        """Turn the corneal surfaces about the centre of curvature of the anterior surface.
+        """Turn the corneal surfaces about the center of curvature of the anterior surface.
 
         None keeps the cornea's axis on the eye axis. The eye sets this.
 
@@ -220,7 +220,7 @@ class Cornea(ABC):
         return self._rotation_matrix is not None
 
     def _rotation(self) -> np.ndarray:
-        """Rotation R from the cornea's own frame to eye-local coordinates, about the centre of curvature.
+        """Rotation R from the cornea's own frame to eye-local coordinates, about the center of curvature.
 
         R.T maps eye-local into the cornea's own frame.
         """
@@ -230,7 +230,7 @@ class Cornea(ABC):
     def trans(self) -> np.ndarray:
         """The 4x4 transformation from the cornea's own frame to eye-local coordinates.
 
-        It is the tilt of the corneal surfaces about the centre of curvature of the anterior surface, and the
+        It is the tilt of the corneal surfaces about the center of curvature of the anterior surface, and the
         identity for a cornea on the eye axis. The cornea's positions (``center``, ``get_posterior_center``,
         ``get_apex_position``) are in its own frame.
         """
@@ -257,7 +257,7 @@ class Cornea(ABC):
         return axis / np.linalg.norm(axis)
 
     def _pivot_array(self) -> np.ndarray:
-        """The centre of curvature of the anterior surface at its apex, which the tilt pivots about.
+        """The center of curvature of the anterior surface at its apex, which the tilt pivots about.
 
         The glint of a light follows this point. It is the same point in the cornea's own frame and in eye-local
         coordinates, so a tilt leaves it on the eye axis.
@@ -332,10 +332,10 @@ class Cornea(ABC):
     # ---------------------------------------------------------------------------
 
     def _limbus_plane(self) -> tuple[np.ndarray, np.ndarray]:
-        """The plane of the limbus, given by its centre and the direction it faces.
+        """The plane of the limbus, given by its center and the direction it faces.
 
-        Returns the centre of the limbus and a vector of length 1 that is perpendicular to the plane and points
-        into the eye, both in eye-local coordinates. The centre lies on the eye axis, at the corneal depth behind
+        Returns the center of the limbus and a vector of length 1 that is perpendicular to the plane and points
+        into the eye, both in eye-local coordinates. The center lies on the eye axis, at the corneal depth behind
         the point where the axis meets the untilted cornea. The plane faces along the eye axis. A tilt of the
         corneal surfaces does not move the limbus.
         """
@@ -347,12 +347,12 @@ class Cornea(ABC):
 
         Both are in the cornea's own frame, where the anterior surface is a conic about the z-axis.
         """
-        centre, normal = self._limbus_plane()
+        center, normal = self._limbus_plane()
         if self._tilt_active():
-            centre = self._to_own_frame(centre[np.newaxis])[0]
+            center = self._to_own_frame(center[np.newaxis])[0]
             normal = self._rotation().T @ normal
         along_axis = normal @ self._axis_array()
-        depth_on_axis = (centre - self._apex_array()) @ normal / along_axis if along_axis > 0 else np.nan
+        depth_on_axis = (center - self._apex_array()) @ normal / along_axis if along_axis > 0 else np.nan
         return float(depth_on_axis), normal
 
     def limbus_ring_radius(self, phi: np.ndarray) -> np.ndarray:
@@ -369,10 +369,10 @@ class Cornea(ABC):
     def points_within_cornea(self, points: np.ndarray) -> np.ndarray:
         """Whether each of ``(N, 3)`` eye-local points lies in front of the limbus plane; returns an ``(N,)`` mask.
 
-        The plane is centred on the eye axis and faces along it. NaN rows (no refraction) are False.
+        The plane is centered on the eye axis and faces along it. NaN rows (no refraction) are False.
         """
-        centre, normal = self._limbus_plane()
-        return (np.asarray(points, dtype=float) - centre) @ normal < 0
+        center, normal = self._limbus_plane()
+        return (np.asarray(points, dtype=float) - center) @ normal < 0
 
     def point_within_cornea(self, p: Position3D) -> bool:
         """Whether an eye-local point lies in front of the limbus plane."""
@@ -615,10 +615,10 @@ class SphericalCornea(Cornea):
         return Position3D(self.center.x, self.center.y, self.center.z - thickness_term)
 
     def calculate_center_position(self, axial_length: float) -> Position3D:
-        """Place the spherical curvature centre in eye-local coordinates per the placement convention.
+        """Place the spherical curvature center in eye-local coordinates per the placement convention.
 
-        "apex" holds the apex at a fixed depth and derives the centre from the radius; "center" holds
-        the curvature centre at a fixed depth and derives the apex.
+        "apex" holds the apex at a fixed depth and derives the center from the radius; "center" holds
+        the curvature center at a fixed depth and derives the apex.
 
         Args:
             axial_length: Total axial length of eye (mm)
@@ -628,14 +628,14 @@ class SphericalCornea(Cornea):
 
         """
         if self.placement_convention == "center":
-            # Curvature centre at a radius-scaled depth (axial_length - 2*CENTER_TO_ROTATION) in front
+            # Curvature center at a radius-scaled depth (axial_length - 2*CENTER_TO_ROTATION) in front
             # of the origin; the apex, one radius further forward, therefore moves with the radius.
             scale = self.get_scale_factor()
             cornea_z_offset = axial_length - 2.0 * self._cornea_center_to_rotation_center_default
             return Position3D(0, 0, -scale * cornea_z_offset)
         if self.placement_convention == "apex":
             # Apex at the eye-local origin (z=0), so the origin IS the corneal apex; the curvature
-            # centre is one radius behind (positive z). Radius-independent, so rescaling the cornea
+            # center is one radius behind (positive z). Radius-independent, so rescaling the cornea
             # leaves the apex at the origin.
             apex_z = 0.0
             return Position3D(0, 0, apex_z + self.anterior_radius)
@@ -848,11 +848,11 @@ class ConicCornea(Cornea):
         return 1.0
 
     def calculate_center_position(self, axial_length: float) -> Position3D:
-        """Place the conic geometric centre in eye-local coordinates per the placement convention.
+        """Place the conic geometric center in eye-local coordinates per the placement convention.
 
-        "apex" holds the apex at a fixed depth and derives the centre; "center" holds the geometric
-        centre at a fixed depth and derives the apex. The conic apex sits ``R / (1 + k)`` in front of
-        the geometric centre.
+        "apex" holds the apex at a fixed depth and derives the center; "center" holds the geometric
+        center at a fixed depth and derives the apex. The conic apex sits ``R / (1 + k)`` in front of
+        the geometric center.
 
         Args:
             axial_length: Total axial length of eye (mm)
@@ -862,14 +862,14 @@ class ConicCornea(Cornea):
 
         """
         if self.placement_convention == "center":
-            # Geometric centre at a fixed depth (axial_length - 2*CENTER_TO_ROTATION) in front of the
+            # Geometric center at a fixed depth (axial_length - 2*CENTER_TO_ROTATION) in front of the
             # origin (a conic carries no radius scaling); the apex, R/(1+k) further forward, moves with
             # R and k.
             cornea_z_offset = axial_length - 2.0 * self._cornea_center_to_rotation_center_default
             return Position3D(0, 0, -cornea_z_offset)
         if self.placement_convention == "apex":
             # Apex at the eye-local origin (z=0), so the origin IS the corneal apex; the geometric
-            # centre is R/(1+k) behind (positive z). Shape-independent, so the apex stays at the
+            # center is R/(1+k) behind (positive z). Shape-independent, so the apex stays at the
             # origin as R or k change.
             apex_z = 0.0
             center_z = apex_z + self.anterior_radius / (1.0 + self.anterior_k)
@@ -909,7 +909,7 @@ class ConicCornea(Cornea):
         super().__post_init__(center_init)
         if self.use_tear_film and not self.use_posterior_surface:
             raise ValueError(
-                "The tear film is modelled only with the posterior surface: set use_posterior_surface=True."
+                "The tear film is modeled only with the posterior surface: set use_posterior_surface=True."
             )
         # Validate k parameter ranges for both surfaces
         if self.anterior_k < -1:

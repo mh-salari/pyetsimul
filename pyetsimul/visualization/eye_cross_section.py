@@ -1,9 +1,9 @@
-"""Side-on cross-section of a model eye: corneal profile, optical and visual axes, and the key centres.
+"""Side-on cross-section of a model eye: corneal profile, optical and visual axes, and the key centers.
 
 A 2D schematic of an eye's optical and geometric parameters in the eye's own frame, with the corneal apex at
 the origin and the optical axis along x. It draws the corneal profile (anterior, plus the posterior surface and
 tear film for two-surface corneas) turned by the corneal tilt, the pupil aperture, the sclera meeting the
-cornea at the limbus, the apex, pupil, corneal-centre and rotation-centre positions along the optical axis, and
+cornea at the limbus, the apex, pupil, corneal-center and rotation-center positions along the optical axis, and
 the visual axis tilted from the optical axis by the horizontal angle kappa toward the fovea. All geometry is read
 from the eye, so the figure adapts when its parameters change.
 """
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
     from ..core import Eye
 
-# Default color per drawn element; the apex, pupil, corneal centre and rotation centre each get their own hue
+# Default color per drawn element; the apex, pupil, corneal center and rotation center each get their own hue
 # so they read as separate dots alongside the axes. Pass colors={...} to override any subset; "visual_axis"
 # also colors the fovea it ends at.
 DEFAULT_COLORS = {
@@ -31,8 +31,8 @@ DEFAULT_COLORS = {
     "visual_axis": "#16A085",
     "apex": "#E67E22",
     "pupil": "#2980B9",
-    "corneal_centre": "#C0392B",
-    "rotation_centre": "#27AE60",
+    "corneal_center": "#C0392B",
+    "rotation_center": "#27AE60",
 }
 
 
@@ -53,12 +53,12 @@ def _turn(depth: np.ndarray | float, lateral: np.ndarray | float, angle: float, 
 def _circle_through(
     p1: tuple[float, float], p2: tuple[float, float], p3: tuple[float, float]
 ) -> tuple[np.ndarray, float]:
-    """Centre and radius of the circle through three points of the slice."""
+    """Center and radius of the circle through three points of the slice."""
     (x1, y1), (x2, y2), (x3, y3) = p1, p2, p3
     a = np.array([[x2 - x1, y2 - y1], [x3 - x1, y3 - y1]])
     b = 0.5 * np.array([x2**2 - x1**2 + y2**2 - y1**2, x3**2 - x1**2 + y3**2 - y1**2])
-    centre = np.linalg.solve(a, b)
-    return centre, float(np.hypot(x1 - centre[0], y1 - centre[1]))
+    center = np.linalg.solve(a, b)
+    return center, float(np.hypot(x1 - center[0], y1 - center[1]))
 
 
 def plot_eye_cross_section(
@@ -66,12 +66,12 @@ def plot_eye_cross_section(
 ) -> "Axes":
     """Draw a horizontal cross-section of the eye along the optical axis.
 
-    The optical axis runs along x with the corneal apex at 0; the visual axis runs through the eyeball centre,
+    The optical axis runs along x with the corneal apex at 0; the visual axis runs through the eyeball center,
     tilted by the horizontal angle kappa (alpha), and ends at the fovea, so the vertical kappa (beta) is out of
     this plane. The
     anterior cornea is always drawn; the posterior cornea and tear film appear for two-surface corneas. The
-    cornea is turned about its centre of curvature by the horizontal part of the corneal tilt; its vertical
-    part is out of this plane too. The apex, pupil, corneal centre and rotation centre are marked along the
+    cornea is turned about its center of curvature by the horizontal part of the corneal tilt; its vertical
+    part is out of this plane too. The apex, pupil, corneal center and rotation center are marked along the
     optical axis. The eye's current pose is not used: the schematic is in the eye's own frame, so it needs no
     prior ``look_at``.
 
@@ -110,7 +110,7 @@ def plot_eye_cross_section(
     tilt = np.arctan2((-1.0 if eye.which_eye == "left" else 1.0) * inward[0], inward[2])
 
     acd = depth(eye.pupil.pos_pupil.z)
-    rot_depth = eye.rotation_centre_depth_mm
+    rot_depth = eye.rotation_center_depth_mm
     pupil_d = eye.model.default_pupil_diameter
 
     # The cornea is a steep cap that ends at the limbus, about one corneal depth back; limbus_r, its half-width
@@ -127,7 +127,7 @@ def plot_eye_cross_section(
     limbus_temporal, limbus_nasal = cornea.limbus_ring_radius(np.array([temporal_phi, temporal_phi + np.pi]))
     limbus_upper = _turn(_conic_sag(limbus_temporal, radius, k), limbus_temporal, tilt, radius)
     limbus_lower = _turn(_conic_sag(limbus_nasal, radius, k), -limbus_nasal, tilt, radius)
-    globe_centre, globe_r = _circle_through(limbus_upper, limbus_lower, (axial, 0.0))
+    globe_center, globe_r = _circle_through(limbus_upper, limbus_lower, (axial, 0.0))
 
     r = np.linspace(-limbus_nasal, limbus_temporal, 220)
     ax.plot(*_turn(_conic_sag(r, radius, k), r, tilt, radius), color=color["cornea"], lw=2.0)
@@ -157,28 +157,28 @@ def plot_eye_cross_section(
 
     # Sclera arc: from the upper limbus edge around the back of the eye to the lower one
     b = np.linspace(
-        np.arctan2(limbus_upper[1] - globe_centre[1], limbus_upper[0] - globe_centre[0]),
-        np.arctan2(limbus_lower[1] - globe_centre[1], limbus_lower[0] - globe_centre[0]),
+        np.arctan2(limbus_upper[1] - globe_center[1], limbus_upper[0] - globe_center[0]),
+        np.arctan2(limbus_lower[1] - globe_center[1], limbus_lower[0] - globe_center[0]),
         320,
     )
     ax.plot(
-        globe_centre[0] + globe_r * np.cos(b), globe_centre[1] + globe_r * np.sin(b), color=color["sclera"], lw=2.0
+        globe_center[0] + globe_r * np.cos(b), globe_center[1] + globe_r * np.sin(b), color=color["sclera"], lw=2.0
     )
     for s in (1, -1):  # iris: the aperture edges from the pupil rim out to the limbus
         ax.plot([acd, acd], [s * pupil_d / 2, s * limbus_r * 0.96], color=color["iris"], lw=3.5)
 
     front = -3.0  # both axes and the figure start this far in front of the apex (mm)
     ax.plot([front, axial], [0, 0], color=color["optical_axis"], ls="--", lw=0.8, zorder=1, label="optical axis")
-    # The visual axis is the line from the fovea through the eyeball centre. The fovea is temporal in both
+    # The visual axis is the line from the fovea through the eyeball center. The fovea is temporal in both
     # eyes, so its offset is mirrored for the left eye and the figure is the same for either side.
     fovea_local = eye.fovea_position
     temporal = -fovea_local.x if eye.which_eye == "left" else fovea_local.x
     fovea = (depth(fovea_local.z), temporal)
-    centre_depth = depth(eye.eyeball_center_z)
-    slope = fovea[1] / (fovea[0] - centre_depth)
+    center_depth = depth(eye.eyeball_center_z)
+    slope = fovea[1] / (fovea[0] - center_depth)
     ax.plot(
         [front, fovea[0]],
-        [slope * (front - centre_depth), fovea[1]],
+        [slope * (front - center_depth), fovea[1]],
         color=color["visual_axis"],
         ls="-.",
         lw=1.2,
@@ -192,8 +192,8 @@ def plot_eye_cross_section(
     for (x, y), lbl, key in [
         ((0.0, 0.0), "apex", "apex"),
         ((acd, 0.0), "pupil", "pupil"),
-        ((radius, 0.0), "corneal\ncentre", "corneal_centre"),
-        ((rot_depth, 0.0), "rotation\ncentre", "rotation_centre"),
+        ((radius, 0.0), "corneal\ncenter", "corneal_center"),
+        ((rot_depth, 0.0), "rotation\ncenter", "rotation_center"),
     ]:
         c = color[key]
         ax.plot(x, y, "o", color=c, ms=5, zorder=5)

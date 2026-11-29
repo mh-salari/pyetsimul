@@ -1,4 +1,4 @@
-"""The vectorised refraction (refraction_batch) must obey the physics it solves.
+"""The vectorized refraction (refraction_batch) must obey the physics it solves.
 
 Single-surface refraction points must lie on the corneal surface and satisfy Snell's law; the
 dual-surface solver must invert a known forward ray-trace (a launch traced through both surfaces,

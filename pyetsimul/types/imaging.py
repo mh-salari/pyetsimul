@@ -91,7 +91,7 @@ class CameraMatrix:
     """3x3 camera matrix and the image resolution, with convenient properties for focal_length and resolution.
 
     The resolution is the size of the image in pixels. It is kept next to the matrix because the matrix does
-    not hold it: the principal point of a calibrated camera is not at the centre of its image.
+    not hold it: the principal point of a calibrated camera is not at the center of its image.
     """
 
     def __init__(self, matrix: np.ndarray | None = None, resolution: Point2D | None = None) -> None:
@@ -99,7 +99,7 @@ class CameraMatrix:
 
         Args:
             matrix: Optional 3x3 camera matrix. If None, uses the default pinhole camera, with the principal
-                point at the centre of the default image.
+                point at the center of the default image.
             resolution: Image width (x) and height (y) in pixels. Required with a matrix, and left out
                 without one.
 
@@ -145,7 +145,7 @@ class CameraMatrix:
     def resolution(self) -> Point2D:
         """Get the image resolution in pixels, or set that of a pinhole camera.
 
-        Setting it also puts the principal point at the centre of the image, which is where a pinhole camera
+        Setting it also puts the principal point at the center of the image, which is where a pinhole camera
         has it. A calibrated camera takes its matrix and its resolution together, in the constructor.
         """
         return Point2D(x=self._resolution.x, y=self._resolution.y)

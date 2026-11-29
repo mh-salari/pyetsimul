@@ -38,7 +38,7 @@ NOISE = [
 
 base = get_eye_model("PyEtSimul")
 eye = Eye(model=base)
-# Positions are in millimetres; +x right, +y depth (away from the camera), +z up.
+# Positions are in millimeters; +x right, +y depth (away from the camera), +z up.
 eye.position = Position3D(0, 250, 100)  # place the eye in the scene
 eye.set_rest_orientation_at_target(Position3D(0, 0, 100), up=Position3D(0, 0, 1))  # rest it facing the scene
 eye.look_at(Position3D(-50, 0, 50))  # rotate the eye to gaze at the target

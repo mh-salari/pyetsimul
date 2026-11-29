@@ -21,7 +21,7 @@ class EyeAnatomyDefaults:
     ANTERIOR_CHAMBER_DEPTH: float = 3.54  # mm
     # Angles between the visual and the optical axis, from et_simul's eye_look_at.m (Böhme et al., 2008): the
     # visual axis is nasal of and above the optical axis. They put the glint of a fixated light where it was
-    # measured from the centre of the limbus: 0.43 mm (SD 0.16 mm) nasal and 0.11 mm (SD 0.14 mm) superior in 130
+    # measured from the center of the limbus: 0.43 mm (SD 0.16 mm) nasal and 0.11 mm (SD 0.14 mm) superior in 130
     # eyes (Yang, Thompson & Burns, 2002), and 0.58 mm (SD 0.20 mm) nasal in 50 eyes (Pande & Hillman, 1993).
     FOVEA_ALPHA_DEG: float = 6.0  # deg, horizontal
     FOVEA_BETA_DEG: float = 2.0  # deg, vertical
@@ -78,7 +78,7 @@ class PupilDefaults:
     BOUNDARY_POINTS_ELLIPTICAL: int = 100
     BOUNDARY_POINTS_REALISTIC: int = 360
     NONCIRCULARITY: float = 0.0166
-    # Pupil centre from the centre of the limbus, (nasal, superior) in mm: the mean of 130 eyes in mesopic light,
+    # Pupil center from the center of the limbus, (nasal, superior) in mm: the mean of 130 eyes in mesopic light,
     # at a pupil diameter of 6.37 mm (SD 0.123 mm and 0.146 mm; Yang, Thompson & Burns, 2002). It was measured in
     # images of the eye, so it is the position of the pupil as seen through the cornea.
     OFFSET_FROM_LIMBUS: tuple[float, float] = (0.148, 0.083)
@@ -100,12 +100,12 @@ class CameraDefaults:
 
 @dataclass
 class EyelidDefaults:
-    """Size of the eye opening, and how far the lid margins are from the pupil centre at each vertical gaze angle."""
+    """Size of the eye opening, and how far the lid margins are from the pupil center at each vertical gaze angle."""
 
     # Width of the eye opening, between the two corners of the eye. Eze et al. (2013) measured 32.8 mm in men and
     # 32.6 mm in women, in 1000 eyes.
     WIDTH: float = 32.7  # mm
-    # Distances from the pupil centre to the upper and to the lower lid margin at straight gaze, measured in 10
+    # Distances from the pupil center to the upper and to the lower lid margin at straight gaze, measured in 10
     # people (Mastropietro et al., 2009). The opening is then 10.7 mm high. Eze et al. (2013) measured a height of
     # 10.6 mm and Hall et al. (2011) 10.9 mm.
     UPPER_MARGIN: float = 4.1  # mm
@@ -125,7 +125,7 @@ class PupilDecentrationDefaults:
     Reference: Wildenmann U & Schaeffel F. Variations of pupil centration and their
     effects on video eye tracking. Ophthalmic Physiol Opt 2013, 33, 634-641.
 
-    The coefficients are the shift of the pupil centre in eye-local coordinates, in mm per mm of increase
+    The coefficients are the shift of the pupil center in eye-local coordinates, in mm per mm of increase
     in pupil diameter. Eye-local +x points to the subject's right, which is temporal for the right eye and
     nasal for the left eye, and +y is superior. The horizontal axis of the paper has the opposite sign
     (positive is nasal in the right eye and temporal in the left eye, its Table 1), so the horizontal slopes

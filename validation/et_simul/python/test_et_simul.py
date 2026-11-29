@@ -1,7 +1,7 @@
 """1:1 validation of the ``et_simul`` named model against the et_simul MATLAB reference.
 
 ``../matlab/run_reference.m`` generates ``../reference.json``; this test rebuilds the same scene with
-``Eye(model="et_simul")`` and asserts the pupil centre and glint match per gaze target.
+``Eye(model="et_simul")`` and asserts the pupil center and glint match per gaze target.
 """
 
 import json
@@ -19,7 +19,7 @@ TOLERANCE_PX = 1e-3
 
 
 def test_et_simul_matches_matlab_reference() -> None:
-    """Eye(model='et_simul') reproduces the et_simul MATLAB pupil centre and glint at every target."""
+    """Eye(model='et_simul') reproduces the et_simul MATLAB pupil center and glint at every target."""
     reference = json.loads(REFERENCE.read_text())
     scene = reference["scene"]
     eye_position = Position3D(*scene["eye_position_mm"])
@@ -48,7 +48,7 @@ def test_et_simul_matches_matlab_reference() -> None:
             [pupil_center.x, pupil_center.y],
             result["pupil_center_px"],
             atol=TOLERANCE_PX,
-            err_msg=f"pupil centre mismatch at target {result['target_mm']}",
+            err_msg=f"pupil center mismatch at target {result['target_mm']}",
         )
         np.testing.assert_allclose(
             glint,

@@ -47,7 +47,7 @@ class Eye:
     """An eye placed in the scene, built from an eye model.
 
     The anatomy comes from the ``EyeModel``: the cornea (spherical, conic or toric), the pupil, the
-    fovea displacement and the rotation centre. The eye adds its side, its placement and its pose. The
+    fovea displacement and the rotation center. The eye adds its side, its placement and its pose. The
     eye-local optical axis runs along the negative z-axis, and ``look_at`` turns the eye to a target with
     Listing's law.
 
@@ -79,7 +79,7 @@ class Eye:
 
     # Per-eye working instances, built in __post_init__ from the (shared, frozen) model spec. The model
     # holds the spec; these are this eye's mutable working copies -- the cornea is set up for the axial
-    # length, the pupil-centre configs are resolved per side and accrue a baseline, the pupil and eyelid
+    # length, the pupil-center configs are resolved per side and accrue a baseline, the pupil and eyelid
     # are live. ``self.cornea`` is this eye's working cornea; ``self.model.cornea`` is the pristine spec.
     cornea: SphericalCornea | ConicCornea = field(init=False)
     decentration_config: PupilDecentrationConfig = field(init=False)
@@ -101,10 +101,10 @@ class Eye:
     _current_look_at_method: str | None = field(init=False, default=None)
     # Orientation set with ``eye.orientation = R``, kept fixed in the world; None while the eye has a target or rests.
     _held_orientation: np.ndarray | None = field(init=False, default=None, repr=False)
-    # Rest globe-centre placement; the gaze-dependent rotation centre re-pivots about it.
+    # Rest globe-center placement; the gaze-dependent rotation center re-pivots about it.
     _placement: Position3D = field(init=False)
-    # Offset of the pupil centre set by hand (set_pupil_position, move_pupil_position), eye-local mm. It is
-    # added to the position that the optical axis and the pupil-centre configs give, at every pupil size.
+    # Offset of the pupil center set by hand (set_pupil_position, move_pupil_position), eye-local mm. It is
+    # added to the position that the optical axis and the pupil-center configs give, at every pupil size.
     _pupil_offset: Position3D = field(init=False, default_factory=lambda: Position3D(0.0, 0.0, 0.0))
     # {pupil diameter (mm): physical eye-local boundary (N x 2)} registered via register_pupil_shape;
     # set_pupil_diameter swaps to the matching shape when called with a registered size.
@@ -114,7 +114,7 @@ class Eye:
         """Builds this eye's working state from its model specification.
 
         The frozen model is the shared spec; the eye builds its own mutable working copies of the cornea
-        and the pupil-centre configs (set up / resolved for this eye), plus a live pupil and eyelid, so two
+        and the pupil-center configs (set up / resolved for this eye), plus a live pupil and eyelid, so two
         eyes built from one model never mutate each other's geometry. Pupil size is scaled by the corneal
         scaling factor.
         """
@@ -170,7 +170,7 @@ class Eye:
 
         The fovea lies temporal to and below the optical axis, so the visual axis leaves the eye turned nasally by
         the horizontal angle and upward by the vertical angle: it meets the cornea in the nasal-superior quadrant
-        (Abass et al., 2018), and the glint of a fixated light lies nasal and superior to the corneal centre
+        (Abass et al., 2018), and the glint of a fixated light lies nasal and superior to the corneal center
         (Yang et al., 2002). Without foveal displacement it is the optical axis.
         """
         if not self.model.fovea_displacement:
@@ -183,7 +183,7 @@ class Eye:
 
         The tilt is measured from the eye's optical axis or from the keratometric axis. For a topographer whose
         distant fixation light the eye looks at, the keratometric axis runs along the eye's visual axis. Temporal
-        is +x for the right eye and -x for the left eye. The surfaces turn about the centre of curvature of the
+        is +x for the right eye and -x for the left eye. The surfaces turn about the center of curvature of the
         anterior surface, by the smallest rotation, without a roll.
 
         Raises:
@@ -234,7 +234,7 @@ class Eye:
     def _build_eyelid(self, previous: Eyelid | None = None) -> None:
         """Build the eyelid of this eye, or none when the model has no eyelid.
 
-        The eyelid is a sphere with an elliptical opening. The sphere is centred on the centre of the eyeball, and
+        The eyelid is a sphere with an elliptical opening. The sphere is centered on the center of the eyeball, and
         its radius is half the axial length.
 
         Args:
@@ -254,11 +254,11 @@ class Eye:
         self._update_eyelid_gaze()
 
     def _update_eyelid_gaze(self) -> None:
-        """Give the eyelid the vertical gaze angle of the eye and the height of its pupil centre.
+        """Give the eyelid the vertical gaze angle of the eye and the height of its pupil center.
 
         The eyelid places its two lid margins from these two values. The vertical gaze angle is the angle of the
         optical axis above the horizontal plane of the eye at rest, in degrees. It is negative when the eye looks
-        down. The height of the pupil centre is its distance above the centre of the eyelid sphere, in mm, measured
+        down. The height of the pupil center is its distance above the center of the eyelid sphere, in mm, measured
         along the up direction of the eye at rest.
         """
         if self.eyelid is None:
@@ -302,7 +302,7 @@ class Eye:
         result is the eye that the same calls give for an eye built from the new model. The parts
         that the changed fields define are built again from the model: the cornea for ``cornea`` or
         ``axial_length`` (and with it the eyelid), the pupil for the pupil type, boundary points, seed or
-        realistic parameters, the eyelid for ``eyelid_enabled``, and the pupil-centre configs for
+        realistic parameters, the eyelid for ``eyelid_enabled``, and the pupil-center configs for
         ``decentration_config`` and ``off_axis_pupil``. A part whose fields are the same objects as before is
         kept as it is, with any change made to it on this eye. ``default_pupil_diameter`` does not resize the
         pupil of a placed eye.
@@ -366,11 +366,11 @@ class Eye:
 
     @orientation.setter
     def orientation(self, value: RotationMatrix) -> None:
-        """Turn the eye to ``value`` about its rotation centre, as ``look_at`` does, and hold that orientation.
+        """Turn the eye to ``value`` about its rotation center, as ``look_at`` does, and hold that orientation.
 
         The eye drops its target. Placing the eye, changing its rest orientation or its model then turns it
         to the same orientation in the world again; with ``hold_fixation`` off it returns to its rest pose. A
-        rotation centre whose depth depends on the gaze direction takes the direction of the optical axis.
+        rotation center whose depth depends on the gaze direction takes the direction of the optical axis.
         """
         orientation = np.array(value, dtype=float)
         gaze_direction = orientation @ _OPTICAL_AXIS_LOCAL
@@ -393,7 +393,7 @@ class Eye:
     def cornea_trans(self) -> np.ndarray:
         """The 4x4 transformation from the cornea's own frame to world coordinates.
 
-        The cornea's positions are in its own frame, which its tilt turns about the centre of curvature of the
+        The cornea's positions are in its own frame, which its tilt turns about the center of curvature of the
         anterior surface.
         """
         return self.trans @ self.cornea.trans
@@ -464,51 +464,51 @@ class Eye:
     def placement(self) -> Position3D:
         """Get the position the eye was placed at, the last value assigned to :attr:`position` (read-only).
 
-        The rotation centres are fixed relative to this point. For an eye whose origin is its corneal apex,
-        ``look_at`` turns the eye about centres behind the apex, so the eye-local origin that
+        The rotation centers are fixed relative to this point. For an eye whose origin is its corneal apex,
+        ``look_at`` turns the eye about centers behind the apex, so the eye-local origin that
         :attr:`position` returns moves away from ``placement`` while ``placement`` itself stays put.
         """
         return self._placement
 
     @property
-    def rotation_centre(self) -> Position3D:
-        """Rotation centre for horizontal gaze, in world coordinates.
+    def rotation_center(self) -> Position3D:
+        """Rotation center for horizontal gaze, in world coordinates.
 
         The point the rigid eye pivots about for horizontal gaze, placed by the eye's rest pose: the azimuth
-        centre of a gaze-dependent ``RotationCenter``, or the one centre of a fixed ``EyeballCenter``.
+        center of a gaze-dependent ``RotationCenter``, or the one center of a fixed ``EyeballCenter``.
         """
         if isinstance(self.model.rotation_center, EyeballCenter):
-            local = self._fixed_rotation_centre_local()
+            local = self._fixed_rotation_center_local()
         else:
-            local = self._azimuth_rotation_centre_local()
+            local = self._azimuth_rotation_center_local()
         world = np.asarray(self.rest_orientation, float) @ local
         world += np.array([self.placement.x, self.placement.y, self.placement.z], dtype=float)
         return Position3D(world[0], world[1], world[2])
 
     @property
-    def rotation_centre_depth_mm(self) -> float:
-        """Depth of the rotation centre for horizontal gaze behind the corneal apex, in mm."""
+    def rotation_center_depth_mm(self) -> float:
+        """Depth of the rotation center for horizontal gaze behind the corneal apex, in mm."""
         if isinstance(self.model.rotation_center, EyeballCenter):
-            return float(self._fixed_rotation_centre_local()[2] - self.cornea.get_apex_position().z)
+            return float(self._fixed_rotation_center_local()[2] - self.cornea.get_apex_position().z)
         return self.model.rotation_center.horizontal_depth_mm
 
-    def _fixed_rotation_centre_local(self) -> np.ndarray:
+    def _fixed_rotation_center_local(self) -> np.ndarray:
         """Eye-local point that an ``EyeballCenter`` turns the eye about.
 
         Under the "center" placement convention it is the eye-local origin, which that convention defines
-        as the centre the eye turns about. Under the "apex" convention the origin is the corneal apex, and
-        the centre is the centre of the globe, half the axial length behind the apex.
+        as the center the eye turns about. Under the "apex" convention the origin is the corneal apex, and
+        the center is the center of the globe, half the axial length behind the apex.
         """
         if self.cornea.placement_convention == "center":
             return np.zeros(3)
         return np.array([0.0, 0.0, self.eyeball_center_z], dtype=float)
 
-    def _azimuth_rotation_centre_local(self) -> np.ndarray:
-        """Azimuth rotation centre in eye-local coordinates: nasal-signed lateral plus depth behind the apex."""
-        centre = self.model.rotation_center
-        nasal = -centre.horizontal_nasal_mm if self.which_eye == "right" else centre.horizontal_nasal_mm
-        apex_to_centre = abs(self.cornea.get_apex_position().z)
-        return np.array([nasal, 0.0, centre.horizontal_depth_mm - apex_to_centre], dtype=float)
+    def _azimuth_rotation_center_local(self) -> np.ndarray:
+        """Azimuth rotation center in eye-local coordinates: nasal-signed lateral plus depth behind the apex."""
+        center = self.model.rotation_center
+        nasal = -center.horizontal_nasal_mm if self.which_eye == "right" else center.horizontal_nasal_mm
+        apex_to_center = abs(self.cornea.get_apex_position().z)
+        return np.array([nasal, 0.0, center.horizontal_depth_mm - apex_to_center], dtype=float)
 
     @property
     def current_target_point(self) -> Position3D | None:
@@ -523,7 +523,7 @@ class Eye:
     def set_rest_orientation_at_target(self, target_position: Position3D, up: Position3D | None = None) -> None:
         """Set rest orientation so the VISUAL axis passes through the target.
 
-        Turns the rest pose so that the visual axis (the fovea-through-eyeball-centre axis when fovea
+        Turns the rest pose so that the visual axis (the fovea-through-eyeball-center axis when fovea
         displacement is enabled, the optical axis when it is disabled) passes through the target, the
         way ``look_at`` aims it. Keeps the eye-local +Y axis approximately aligned
         with ``up`` (the world up direction); ``up`` defaults to +Y when not given, and
@@ -561,7 +561,7 @@ class Eye:
         # nearest the eye-local origin
         v_local = self._visual_axis_local()
         if self.model.fovea_displacement:
-            # The visual axis runs from the fovea through the eyeball centre.
+            # The visual axis runs from the fovea through the eyeball center.
             axis_point = axis_point_nearest_origin(np.array([0.0, 0.0, self.eyeball_center_z], dtype=float), v_local)
         else:
             axis_point = np.zeros(3)
@@ -608,9 +608,9 @@ class Eye:
     def position(self) -> Position3D:
         """Get the current world position of the eye-local origin, or set the eye's placement.
 
-        The origin is the corneal apex under the "apex" placement convention and the centre the eye
+        The origin is the corneal apex under the "apex" placement convention and the center the eye
         turns about under the "center" convention. Setting it places the eye and records the value as
-        :attr:`placement`. Unless the origin is the rotation centre, ``look_at`` moves the origin as the
+        :attr:`placement`. Unless the origin is the rotation center, ``look_at`` moves the origin as the
         eye turns, so after a ``look_at`` the value read here can differ from the value set.
 
         An eye that looks at a target turns to it again from its new place. With ``hold_fixation`` off, or
@@ -640,8 +640,8 @@ class Eye:
         Args:
             target_position: Position in world coordinates to look at
             method: Look-at method for this call, overriding the eye model's default ``method``.
-                "visual_axis" (fovea through the eye centre), "line_of_sight" (fovea through the pupil
-                centre), "optical_then_kappa" (optical axis then a kappa post-rotation; the Böhme 2008
+                "visual_axis" (fovea through the eye center), "line_of_sight" (fovea through the pupil
+                center), "optical_then_kappa" (optical axis then a kappa post-rotation; the Böhme 2008
                 et_simul construction), or "optical_axis_target_direction" (optical axis along the apex-to-target
                 direction, distance-independent; the gkaModelEye eyePose convention). None uses the eye model's
                 default.
@@ -670,9 +670,9 @@ class Eye:
         # Get pupil boundary points from pupil object
         pupil_points = self.pupil.get_boundary_points()
 
-        # Tilt the pupil plane (z-shear about the pupil centre) before the world transform, so the disc is
+        # Tilt the pupil plane (z-shear about the pupil center) before the world transform, so the disc is
         # eye-fixed and rotates with gaze. A flat plane keeps every point at pos_pupil.z; the shear gives
-        # each point a z-offset linear in its in-plane offset from the centre.
+        # each point a z-offset linear in its in-plane offset from the center.
         if self.model.pupil_tilt_x_deg or self.model.pupil_tilt_y_deg:
             cx, cy = self.pupil.pos_pupil.x, self.pupil.pos_pupil.y
             dx = pupil_points[0, :] - cx
@@ -735,7 +735,7 @@ class Eye:
         """Set the physical diameter of the pupil.
 
         When a pupil shape is registered for this diameter (``register_pupil_shape``), the pupil takes that shape
-        first. The pupil centre follows the new size when decentration is enabled.
+        first. The pupil center follows the new size when decentration is enabled.
 
         Args:
             diameter: Physical pupil diameter in mm, the size of the pupil behind the cornea.
@@ -750,7 +750,7 @@ class Eye:
     def resize_pupil(self, diameter: float) -> None:
         """Change the physical diameter of the pupil and keep its shape.
 
-        The pupil centre follows the new size when decentration is enabled.
+        The pupil center follows the new size when decentration is enabled.
 
         Args:
             diameter: Physical pupil diameter in mm.
@@ -778,9 +778,9 @@ class Eye:
     def set_pupil_position(self, x: float, y: float, z: float) -> None:
         """Set pupil position to absolute coordinates.
 
-        The pupil centre is placed at the given eye-local coordinates. The difference from the position that
-        the optical axis and the pupil-centre configs give is kept as the eye's own pupil offset, so with
-        decentration enabled a later size change shifts the centre from here by the change in decentration.
+        The pupil center is placed at the given eye-local coordinates. The difference from the position that
+        the optical axis and the pupil-center configs give is kept as the eye's own pupil offset, so with
+        decentration enabled a later size change shifts the center from here by the change in decentration.
 
         Args:
             x: Absolute X position in mm
@@ -829,7 +829,7 @@ class Eye:
         )
 
     def _configured_pupil_position(self) -> Position3D:
-        """Pupil centre that the optical axis and the pupil-centre configs give at the current pupil size.
+        """Pupil center that the optical axis and the pupil-center configs give at the current pupil size.
 
         The position is the optical-axis base plus the static off-axis offset and the size-dependent
         decentration, each applied only when its config is enabled.
@@ -842,7 +842,7 @@ class Eye:
         return Position3D(base.x + offset.x, base.y + offset.y, base.z + offset.z)
 
     def _update_pupil_position(self) -> None:
-        """Position the pupil centre: the configured position plus the offset set by hand."""
+        """Position the pupil center: the configured position plus the offset set by hand."""
         configured, offset = self._configured_pupil_position(), self._pupil_offset
         self.pupil.pos_pupil = Position3D(configured.x + offset.x, configured.y + offset.y, configured.z + offset.z)
         self._update_eyelid_gaze()
@@ -850,7 +850,7 @@ class Eye:
     def set_pupil_from_contour(self, contour: np.ndarray) -> None:
         """Replace the pupil with a ContourPupil that has the shape of a contour.
 
-        The shape is the contour around its own centre. The size of the pupil and its decentration stay with
+        The shape is the contour around its own center. The size of the pupil and its decentration stay with
         ``set_pupil_diameter`` and the decentration config, so a later ``set_pupil_diameter`` scales the contour
         and keeps its shape.
 
@@ -961,12 +961,12 @@ class Eye:
 
     @property
     def eyeball_center_z(self) -> float:
-        """Eye-local z of the eyeball (globe) centre, axial_length/2 behind the corneal apex.
+        """Eye-local z of the eyeball (globe) center, axial_length/2 behind the corneal apex.
 
         Derived from the live apex position, so it holds for both placement conventions: axial_length/2
         when the eye-local origin is the corneal apex ("apex" convention), and close to 0 under the
-        "center" convention, whose origin is et_simul's rotation centre (0.045 mm in front of the globe
-        centre in the et_simul eye).
+        "center" convention, whose origin is et_simul's rotation center (0.045 mm in front of the globe
+        center in the et_simul eye).
         """
         return self.cornea.get_apex_position().z + self.model.axial_length / 2.0
 
@@ -974,7 +974,7 @@ class Eye:
     def fovea_position(self) -> Position3D:
         """Calculate the 3D position of the fovea on the retinal surface.
 
-        The fovea sits on the retina, axial_length/2 behind the eyeball centre, with the x/y offset
+        The fovea sits on the retina, axial_length/2 behind the eyeball center, with the x/y offset
         set by the optional fovea-displacement (kappa) angles: temporal by the horizontal angle and below the
         optical axis by the vertical angle (Abass et al., 2018).
 
@@ -982,7 +982,7 @@ class Eye:
             Fovea position in eye coordinate system
 
         """
-        # Retina radius (from the eyeball centre) and the eyeball centre in eye-local coordinates.
+        # Retina radius (from the eyeball center) and the eyeball center in eye-local coordinates.
         retina_distance = self.model.axial_length / 2
         eyeball_center_z = self.eyeball_center_z
 
@@ -1017,7 +1017,7 @@ class Eye:
         # Get fovea position
         fovea_pos = self.fovea_position
 
-        # Visual axis = the direction from the eyeball centre (the nodal point) to the fovea, which
+        # Visual axis = the direction from the eyeball center (the nodal point) to the fovea, which
         # depends only on the kappa angles, independent of where the eye-local origin sits.
         eyeball_center_z = self.eyeball_center_z
         visual_axis = Direction3D(fovea_pos.x, fovea_pos.y, fovea_pos.z - eyeball_center_z).normalize()
@@ -1062,11 +1062,11 @@ class Eye:
         pos = self.position
         return f"Eye(pos=({pos.x:.1f}, {pos.y:.1f}, {pos.z:.1f})mm, axial_length={self.model.axial_length:.1f}mm)"
 
-    def _rotation_centre_rows(self) -> list[list[str]]:
-        """Rows of the anatomy table giving the rotation centre(s), in mm behind the corneal apex."""
+    def _rotation_center_rows(self) -> list[list[str]]:
+        """Rows of the anatomy table giving the rotation center(s), in mm behind the corneal apex."""
         rotation_center = self.model.rotation_center
         if isinstance(rotation_center, EyeballCenter):
-            return [["Rotation center (mm behind apex)", f"{self.rotation_centre_depth_mm:.3f}"]]
+            return [["Rotation center (mm behind apex)", f"{self.rotation_center_depth_mm:.3f}"]]
         return [
             ["Rotation center, horizontal gaze (mm behind apex)", f"{rotation_center.horizontal_depth_mm:.3f}"],
             ["Rotation center, vertical gaze (mm behind apex)", f"{rotation_center.vertical_depth_mm:.3f}"],
@@ -1083,7 +1083,7 @@ class Eye:
             ["Anterior corneal radius R_a (mm)", f"{self.cornea.anterior_radius:.3f}"],
             ["Posterior corneal radius R_p (mm)", f"{self.cornea.posterior_radius:.3f}"],
             ["Axial length L (mm)", f"{self.model.axial_length:.3f}"],
-            *self._rotation_centre_rows(),
+            *self._rotation_center_rows(),
             ["Corneal thickness t (mm)", f"{self.cornea.thickness:.3f}"],
             ["Corneal depth d_c (mm)", f"{self.cornea.get_corneal_depth():.3f}"],
             ["Anterior chamber depth (mm)", f"{self.get_anterior_chamber_depth():.3f}"],
@@ -1116,7 +1116,7 @@ class Eye:
 
         The dictionary holds the eye model, the eye's side and placement, its rest orientation and how it
         was defined, the target it looks at, its pose, and its own parts as they are now: the cornea, the
-        pupil-centre configs, the pupil with its shape, the pupil offset set by hand, the registered pupil
+        pupil-center configs, the pupil with its shape, the pupil offset set by hand, the registered pupil
         shapes and the eyelid. All values are JSON types.
 
         Returns:

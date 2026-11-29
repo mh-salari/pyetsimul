@@ -36,12 +36,12 @@ def distance(p: list, q: list) -> float:
 # execute() renders in parallel with multiprocessing; the __main__ guard keeps spawned workers from re-running this
 # file on import (the default start method is spawn on macOS and Windows).
 if __name__ == "__main__":
-    # A generic screen-based eye-tracking setup. Distances in millimetres; frame centred on the screen:
+    # A generic screen-based eye-tracking setup. Distances in millimeters; frame centered on the screen:
     # +x right, +y from the screen toward the eye, +z up.
     base = get_eye_model("PyEtSimul")
     eye = Eye(model=base.copy(cornea=ConicCornea()))  # a conic cornea, so it has a conic constant to sweep
-    eye.position = Position3D(0.0, 700.0, 50.0)  # in front of the screen (+y), a little above its centre
-    # At rest the eye looks at the screen centre, with +z as its up direction.
+    eye.position = Position3D(0.0, 700.0, 50.0)  # in front of the screen (+y), a little above its center
+    # At rest the eye looks at the screen center, with +z as its up direction.
     eye.set_rest_orientation_at_target(Position3D(0.0, 0.0, 0.0), up=Position3D(0.0, 0.0, 1.0))
 
     camera = Camera()
@@ -55,13 +55,13 @@ if __name__ == "__main__":
         eyes=[eye],
         cameras=[camera],
         lights=[light],
-        gaze_target=Position3D(0.0, 0.0, 0.0),  # the eye fixates the screen centre while the parameter varies
+        gaze_target=Position3D(0.0, 0.0, 0.0),  # the eye fixates the screen center while the parameter varies
         experiment_name="pupil_sweep",
         save_to_file=False,
     )
 
     # A built-in parameter variation: sweep the pupil diameter over a range in a number of steps. The eye holds its
-    # gaze, so the apparent pupil grows in the image while its centre barely shifts.
+    # gaze, so the apparent pupil grows in the image while its center barely shifts.
     pupil_sweep = PupilSizeVariation(diameter_range=[2.5, 7.0], num_steps=6)
     pupil_data = data_gen.execute(pupil_sweep)
 
@@ -75,11 +75,11 @@ if __name__ == "__main__":
         for m in pupil_ms
     ]
     print(pupil_sweep.describe())
-    print(tabulate(pupil_rows, headers=["pupil diameter (mm)", "apparent diameter (px)", "pupil centre (px)"]))
+    print(tabulate(pupil_rows, headers=["pupil diameter (mm)", "apparent diameter (px)", "pupil center (px)"]))
     grew = f"{apparent_diameter_px(pupil_ms[0]['pupil_boundary']):.1f} -> {apparent_diameter_px(pupil_ms[-1]['pupil_boundary']):.1f}"
     print(
         f"-> apparent pupil diameter grew {grew} px; "
-        f"centre shifted {distance(pupil_ms[0]['pupil_center'], pupil_ms[-1]['pupil_center']):.1f} px\n"
+        f"center shifted {distance(pupil_ms[0]['pupil_center'], pupil_ms[-1]['pupil_center']):.1f} px\n"
     )
 
     # A custom parameter variation: GenericEyeVariation sweeps any eye parameter by its dotted path, here the conic
@@ -101,8 +101,8 @@ if __name__ == "__main__":
         for m in k_ms
     ]
     print(cornea_k_sweep.describe())
-    print(tabulate(k_rows, headers=["conic k", "glint (px)", "pupil centre (px)"]))
+    print(tabulate(k_rows, headers=["conic k", "glint (px)", "pupil center (px)"]))
     print(
         f"-> glint moved {distance(k_ms[0]['corneal_reflections'][0], k_ms[-1]['corneal_reflections'][0]):.1f} px; "
-        f"pupil centre shifted {distance(k_ms[0]['pupil_center'], k_ms[-1]['pupil_center']):.1f} px"
+        f"pupil center shifted {distance(k_ms[0]['pupil_center'], k_ms[-1]['pupil_center']):.1f} px"
     )

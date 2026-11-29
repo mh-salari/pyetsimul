@@ -17,11 +17,11 @@ if TYPE_CHECKING:
     from .eye import Eye
 
 # Pose solve: the aim direction is measured from a point of the eye that moves with the pose. The aimed
-# axis passes through a point that turns with the eye, and an eye with a rotation centre behind its
+# axis passes through a point that turns with the eye, and an eye with a rotation center behind its
 # origin shifts as it turns. The aim direction therefore depends on the orientation it produces, and the
 # two are iterated to a fixed point. Each step shrinks the error by about the ratio of the point's
-# distance from the rotation centre to its distance from the target. A target at a viewing distance
-# settles in under ten steps; a target about as near to the eye as its rotation centre does not settle.
+# distance from the rotation center to its distance from the target. A target at a viewing distance
+# settles in under ten steps; a target about as near to the eye as its rotation center does not settle.
 _POSE_MAX_ITERS = 100
 _POSE_TOL = 1e-13  # largest change of an orientation-matrix entry between two steps
 
@@ -45,14 +45,14 @@ def look_at_target(eye: "Eye", target_position: Position3D, method: str = "visua
     """Rotate the eye to look at a target by one of several gaze constructions.
 
     Each method aligns a rest-frame axis to the target with Listing's law and pivots about the model's
-    rotation centre (a gaze-dependent ``RotationCenter`` or a fixed ``EyeballCenter``). They differ
+    rotation center (a gaze-dependent ``RotationCenter`` or a fixed ``EyeballCenter``). They differ
     only in which axis is aimed, where the aim direction is measured
     from, and the post-rotation applied. The model's ``torsion_deg`` then rolls the eye about the aimed
     axis, which leaves that axis where it is:
 
     - ``visual_axis``: the visual axis (the optical axis when fovea displacement is off) to the target.
-    - ``line_of_sight``: the fovea-through-pupil-centre axis to the target; the pupil centre carries the
-      off-axis offset and the size-dependent decentration, so this axis re-aims as the pupil decentres.
+    - ``line_of_sight``: the fovea-through-pupil-center axis to the target; the pupil center carries the
+      off-axis offset and the size-dependent decentration, so this axis re-aims as the pupil decenters.
     - ``optical_then_kappa``: the optical axis to the target, then a foveal (kappa) post-rotation so that
       neither the optical nor the visual axis ends up through the target (Böhme et al. 2008 et_simul).
     - ``optical_axis_target_direction``: the optical axis along the apex-to-target direction taken from the
@@ -65,7 +65,7 @@ def look_at_target(eye: "Eye", target_position: Position3D, method: str = "visua
         method: Gaze construction to use; one of ``LOOK_AT_METHODS``.
 
     Raises:
-        ValueError: If ``method`` is unrecognised, the target coincides with the eye (zero-length direction),
+        ValueError: If ``method`` is unrecognized, the target coincides with the eye (zero-length direction),
             or the target is too close to the eye for the pose to settle.
 
     """
@@ -75,7 +75,7 @@ def look_at_target(eye: "Eye", target_position: Position3D, method: str = "visua
     # Rest-frame axis aligned to the target, and the eye-local point that axis passes through. Both depend
     # only on the rest orientation and the eye's anatomy, so they are fixed while the pose is solved.
     if method == "line_of_sight":
-        # The line of sight runs from the fovea through the current pupil centre.
+        # The line of sight runs from the fovea through the current pupil center.
         fovea, pupil = eye.fovea_position, eye.pupil.pos_pupil
         los = np.array([pupil.x - fovea.x, pupil.y - fovea.y, pupil.z - fovea.z])
         los /= np.linalg.norm(los)
@@ -83,7 +83,7 @@ def look_at_target(eye: "Eye", target_position: Position3D, method: str = "visua
         axis_point = axis_point_nearest_origin(np.array([pupil.x, pupil.y, pupil.z], dtype=float), los)
     elif method == "visual_axis" and eye.model.fovea_displacement:
         # Visual axis from the foveal displacement angles (alpha horizontal, signed by eye side; beta vertical).
-        # It runs from the fovea through the eyeball centre.
+        # It runs from the fovea through the eyeball center.
         local_axis = eye._visual_axis_local()
         axis_point = axis_point_nearest_origin(np.array([0.0, 0.0, eye.eyeball_center_z], dtype=float), local_axis)
     else:
@@ -136,7 +136,7 @@ def look_at_target(eye: "Eye", target_position: Position3D, method: str = "visua
 
 
 # ---------------------------------------------------------------------------
-# Pose solve and the rotation centre
+# Pose solve and the rotation center
 # ---------------------------------------------------------------------------
 
 
@@ -198,28 +198,28 @@ def orientation_through_target(
 def origin_for_orientation(eye: "Eye", gaze_direction: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
     """World position of the eye-local origin as a function of the eye orientation.
 
-    ``gaze_direction`` is the world direction the eye looks in. It picks the depth of a rotation centre that
-    depends on the gaze direction; the other rotation centres do not use it.
+    ``gaze_direction`` is the world direction the eye looks in. It picks the depth of a rotation center that
+    depends on the gaze direction; the other rotation centers do not use it.
 
-    The eye turns about a centre that is anchored to the rest placement. Unless that centre is the
+    The eye turns about a center that is anchored to the rest placement. Unless that center is the
     eye-local origin itself, the origin shifts as the eye turns.
     """
     rotation_center = eye.model.rotation_center
     if isinstance(rotation_center, EyeballCenter):
-        return _fixed_centre_origin(eye)
+        return _fixed_center_origin(eye)
     if rotation_center.fick:
         return _fick_origin(eye)
-    return _blended_centre_origin(eye, gaze_direction)
+    return _blended_center_origin(eye, gaze_direction)
 
 
-def _fixed_centre_origin(eye: "Eye") -> Callable[[np.ndarray], np.ndarray]:
-    """Origin of an eye that turns about the one fixed centre of an ``EyeballCenter``."""
+def _fixed_center_origin(eye: "Eye") -> Callable[[np.ndarray], np.ndarray]:
+    """Origin of an eye that turns about the one fixed center of an ``EyeballCenter``."""
     placement = np.array([eye.placement.x, eye.placement.y, eye.placement.z], dtype=float)
     rest = np.asarray(eye.rest_orientation, dtype=float)
-    centre = eye._fixed_rotation_centre_local()
+    center = eye._fixed_rotation_center_local()
 
     def origin(orientation: np.ndarray) -> np.ndarray:
-        return placement + (rest - orientation) @ centre
+        return placement + (rest - orientation) @ center
 
     return origin
 
@@ -237,11 +237,11 @@ def _horizontal_fraction(eye: "Eye", gaze_direction: np.ndarray) -> float:
     return horizontal / denom if denom > 1e-12 else 0.0
 
 
-def _blended_centre_origin(eye: "Eye", gaze_direction: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
-    """Origin of an eye that turns about one rotation centre whose depth depends on the gaze direction.
+def _blended_center_origin(eye: "Eye", gaze_direction: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
+    """Origin of an eye that turns about one rotation center whose depth depends on the gaze direction.
 
-    The centre lies ``depth`` mm behind the corneal apex, where ``depth`` blends the horizontal and
-    vertical rotation-centre depths by the horizontal fraction of the gaze. The centre is anchored to the
+    The center lies ``depth`` mm behind the corneal apex, where ``depth`` blends the horizontal and
+    vertical rotation-center depths by the horizontal fraction of the gaze. The center is anchored to the
     rest placement, so the eye-local origin translates as the eye turns to off-axis targets.
     """
     placement = np.array([eye.placement.x, eye.placement.y, eye.placement.z], dtype=float)
@@ -263,24 +263,24 @@ def _blended_centre_origin(eye: "Eye", gaze_direction: np.ndarray) -> Callable[[
 
 
 def _fick_origin(eye: "Eye") -> Callable[[np.ndarray], np.ndarray]:
-    """Origin of an eye with separate Fick rotation centres for azimuth and elevation (gkaModelEye / Aguirre 2021).
+    """Origin of an eye with separate Fick rotation centers for azimuth and elevation (gkaModelEye / Aguirre 2021).
 
-    Azimuth rotates about the horizontal (azimuth) centre and elevation about the vertical (elevation)
-    centre, applied sequentially, rather than blending both into one pivot. With both centres equal this
-    gives the same origin as one blended centre.
+    Azimuth rotates about the horizontal (azimuth) center and elevation about the vertical (elevation)
+    center, applied sequentially, rather than blending both into one pivot. With both centers equal this
+    gives the same origin as one blended center.
     """
     placement = np.array([eye.placement.x, eye.placement.y, eye.placement.z], dtype=float)
     rest = np.asarray(eye.rest_orientation, dtype=float)
     apex_to_center = abs(eye.cornea.get_apex_position().z)
     rc = eye.model.rotation_center
-    c_azi = eye._azimuth_rotation_centre_local()
+    c_azi = eye._azimuth_rotation_center_local()
     identity = np.eye(3)
 
     def origin(orientation: np.ndarray) -> np.ndarray:
         fwd = (rest.T @ orientation) @ np.array([0.0, 0.0, -1.0])  # rotated optical axis in the rest frame
         elev = float(np.arcsin(np.clip(fwd[1], -1.0, 1.0)))  # Fick elevation (about the horizontal axis)
         azim = float(np.arctan2(-fwd[0], -fwd[2]))  # Fick azimuth (about the vertical axis)
-        # Elevation centre depth follows the gaze-varying vertical centre (up vs down) at the current elevation.
+        # Elevation center depth follows the gaze-varying vertical center (up vs down) at the current elevation.
         c_ele = np.array([0.0, rc.vertical_superior_mm, rc.vertical_depth(elev) - apex_to_center], dtype=float)
         ca, sa, ce, se = np.cos(azim), np.sin(azim), np.cos(elev), np.sin(elev)
         r_azi = np.array([[ca, 0.0, sa], [0.0, 1.0, 0.0], [-sa, 0.0, ca]])

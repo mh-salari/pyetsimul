@@ -1,7 +1,7 @@
 """Gaze model from Stampe (1993): biquadratic polynomial + per-quadrant corner correction.
 
 Thin wrapper around :class:`stampe1993_gaze_mapping.StampeModel`. With the nine
-HV9 calibration points, the polynomial is fitted on the 5 inner points (centre +
+HV9 calibration points, the polynomial is fitted on the 5 inner points (center +
 cardinal edges) and the corner correction on the 4 outer points (corners); the
 points may be given in any order. Layouts with fewer than 9 points fit
 polynomial-only.
@@ -27,7 +27,7 @@ from pyetsimul.types.imaging import EyeMeasurement
 
 # Pyetsimul polynomial descriptor for the Stampe biquadratic shape.
 # The polynomial math itself is delegated to StampeModel; this descriptor
-# is registered so the parent class can be initialised by name.
+# is registered so the parent class can be initialized by name.
 STAMPE1993_BIQUADRATIC = PolynomialDescriptor(
     name="stampe1993_biquadratic",
     description="Stampe (1993) biquadratic: a + bx + cy + dx² + ey²",
@@ -36,15 +36,15 @@ STAMPE1993_BIQUADRATIC = PolynomialDescriptor(
 )
 register_polynomial(STAMPE1993_BIQUADRATIC)
 
-HV9_POINTS = 9  # centre, four edge points and four corners
-INNER_POINTS = 5  # the centre and the edge points, which the polynomial is fitted on
+HV9_POINTS = 9  # center, four edge points and four corners
+INNER_POINTS = 5  # the center and the edge points, which the polynomial is fitted on
 
 
 class Stampe1993GazeModel(PolynomialGazeModel):
     """Stampe (1993) gaze model — biquadratic polynomial with per-quadrant corner correction."""
 
     def __init__(self, **kwargs: object) -> None:
-        """Initialise with the Stampe biquadratic polynomial."""
+        """Initialize with the Stampe biquadratic polynomial."""
         super().__init__(polynomial="stampe1993_biquadratic", **kwargs)
         # The fitted mapping; None until the tracker is calibrated or loaded.
         self.stampe_model: StampeModel | None = None
@@ -75,7 +75,7 @@ class Stampe1993GazeModel(PolynomialGazeModel):
     def calibrate(self, calibration_measurements: list[EyeMeasurement]) -> None:
         """Fit StampeModel on the calibration measurements.
 
-        With 9 points the polynomial is fitted on the 5 inner points (HV9 centre + cardinal edges) and the
+        With 9 points the polynomial is fitted on the 5 inner points (HV9 center + cardinal edges) and the
         corner correction on the 4 outer points (HV9 corners). Inner and outer are told apart by their
         distance from the centroid of the targets, so the points can be given in any order. With fewer
         points the polynomial alone is fit and no corner correction is applied.

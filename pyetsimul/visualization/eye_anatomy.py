@@ -43,19 +43,19 @@ def _filter_points_by_eyelid_occlusion(points_world: np.ndarray, eye: Eye) -> np
     return points_world[visible_mask]
 
 
-def _rotation_centres_world(eye: Eye) -> list[tuple[str, np.ndarray]]:
+def _rotation_centers_world(eye: Eye) -> list[tuple[str, np.ndarray]]:
     """Label and world position of every point the eye pivots about.
 
-    The centres are fixed in the head: the placement and the rest orientation place them, and they do not
+    The centers are fixed in the head: the placement and the rest orientation place them, and they do not
     turn with the eye.
     """
     rotation_center = eye.model.rotation_center
     placement = np.array([eye.placement.x, eye.placement.y, eye.placement.z], dtype=float)
-    horizontal = eye.rotation_centre
+    horizontal = eye.rotation_center
     if isinstance(rotation_center, EyeballCenter):
         return [("Rotation Center", np.array([horizontal.x, horizontal.y, horizontal.z], dtype=float))]
 
-    # The vertical centre, placed the way the horizontal one is: its depth is given from the corneal apex.
+    # The vertical center, placed the way the horizontal one is: its depth is given from the corneal apex.
     apex_to_origin = abs(eye.cornea.get_apex_position().z)
     vertical_local = np.array(
         [0.0, rotation_center.vertical_superior_mm, rotation_center.vertical_depth_mm - apex_to_origin], dtype=float
@@ -91,7 +91,7 @@ def plot_eye_anatomy(eye: Eye, ax: "Axes | None" = None) -> "Axes":
         )
 
     # Calculate all key points in WORLD coordinates using structured types. The eye-local origin is the
-    # corneal apex under the "apex" convention, so the eyeball (globe) centre is axial_length/2 behind it.
+    # corneal apex under the "apex" convention, so the eyeball (globe) center is axial_length/2 behind it.
     eyeball_center_local = Position3D(0.0, 0.0, eye.eyeball_center_z)
     eyeball_center_world = Position3D.from_array(eye.trans @ np.array(eyeball_center_local))
     pupil_position = eye.pupil.pos_pupil
@@ -199,11 +199,11 @@ def plot_eye_anatomy(eye: Eye, ax: "Axes | None" = None) -> "Axes":
         marker="o",
         label="Eyeball Center",
     )
-    for rotation_label, rotation_centre in _rotation_centres_world(eye):
+    for rotation_label, rotation_center in _rotation_centers_world(eye):
         ax.scatter(
-            rotation_centre[0],
-            rotation_centre[1],
-            rotation_centre[2],
+            rotation_center[0],
+            rotation_center[1],
+            rotation_center[2],
             color=config.colors.rotation_center,
             s=config.markers.small_details,
             marker="x",

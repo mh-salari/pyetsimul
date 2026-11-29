@@ -147,7 +147,7 @@ def render_calibration_view(
     if eye_labels is None:
         eye_labels = [f"Eye {i + 1}" for i in range(n_eyes)]
 
-    # Normalise to Point3D so downstream geometry calls (which strictly typecheck)
+    # Normalize to Point3D so downstream geometry calls (which strictly typecheck)
     # accept callers passing Position3D — both share .x/.y/.z attributes.
     if not isinstance(target_point, Point3D):
         target_point = Point3D(target_point.x, target_point.y, target_point.z)
@@ -407,7 +407,7 @@ def create_interactive_gaze_plot(
     fig = plt.figure(figsize=(24, 10))
     interactive_eyes = [copy.deepcopy(eye) for eye in eyes]
 
-    # The target starts at the centre of the calibration points, and the arrow keys move it in their plane.
+    # The target starts at the center of the calibration points, and the arrow keys move it in their plane.
     mean_u = sum(plane_info.extract_2d_coords(pt)[0] for pt in calibration_points) / len(calibration_points)
     mean_v = sum(plane_info.extract_2d_coords(pt)[1] for pt in calibration_points) / len(calibration_points)
     current_target = plane_info.reconstruct_3d_point(mean_u, mean_v)

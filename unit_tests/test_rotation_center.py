@@ -1,4 +1,4 @@
-"""Unit tests for the gaze-direction-dependent eye rotation centre."""
+"""Unit tests for the gaze-direction-dependent eye rotation center."""
 
 import numpy as np
 import numpy.testing as npt
@@ -14,7 +14,7 @@ def _xyz(position: Position3D) -> np.ndarray:
 
 
 def _apex_to_center(eye: Eye) -> float:
-    """Current model rotation-centre depth: corneal apex to globe centre (mm)."""
+    """Current model rotation-center depth: corneal apex to globe center (mm)."""
     return abs(eye.cornea.get_apex_position().z)
 
 
@@ -27,7 +27,7 @@ def test_depth_for_blends_linearly() -> None:
 
 
 def test_equal_depths_reproduce_single_center() -> None:
-    """A RotationCenter with both depths at the apex-to-globe-centre distance == an EyeballCenter."""
+    """A RotationCenter with both depths at the apex-to-globe-center distance == an EyeballCenter."""
     target = Position3D(12000, -7000, -30000)
     placement = Position3D(5.0, 3.0, 40.0)
 
@@ -35,7 +35,7 @@ def test_equal_depths_reproduce_single_center() -> None:
     baseline.position = placement
     baseline.look_at(target)
 
-    d0 = EyeModel().axial_length / 2.0  # the eyeball centre of an eye whose origin is its corneal apex
+    d0 = EyeModel().axial_length / 2.0  # the eyeball center of an eye whose origin is its corneal apex
     configured = Eye(model=EyeModel(fovea_displacement=False, rotation_center=RotationCenter(d0, d0)))
     configured.position = placement
     configured.look_at(target)
@@ -45,28 +45,28 @@ def test_equal_depths_reproduce_single_center() -> None:
 
 
 def test_eyeball_center_at_origin_leaves_position_unchanged() -> None:
-    """With an EyeballCenter and the origin at the centre ("center" convention), look_at never moves the eye."""
+    """With an EyeballCenter and the origin at the center ("center" convention), look_at never moves the eye."""
     eye = Eye(model=get_eye_model("et_simul"))
     eye.position = Position3D(5.0, 3.0, 40.0)
     eye.look_at(Position3D(15.0, 10.0, 0.0))
     npt.assert_allclose(_xyz(eye.position), [5.0, 3.0, 40.0], atol=1e-12)
 
 
-def test_eyeball_center_of_apex_origin_eye_is_the_globe_centre() -> None:
-    """With an EyeballCenter and the origin at the apex, the eye turns about the centre of its globe."""
+def test_eyeball_center_of_apex_origin_eye_is_the_globe_center() -> None:
+    """With an EyeballCenter and the origin at the apex, the eye turns about the center of its globe."""
     eye = Eye(model=EyeModel(fovea_displacement=False, rotation_center=EyeballCenter()))
     eye.position = Position3D(5.0, 3.0, 40.0)
-    globe_centre = np.array([0.0, 0.0, eye.eyeball_center_z, 1.0])
-    before = (np.asarray(eye.trans) @ globe_centre)[:3]
+    globe_center = np.array([0.0, 0.0, eye.eyeball_center_z, 1.0])
+    before = (np.asarray(eye.trans) @ globe_center)[:3]
 
     eye.look_at(Position3D(15.0, 10.0, 0.0))
 
-    npt.assert_allclose((np.asarray(eye.trans) @ globe_centre)[:3], before, atol=1e-12)
+    npt.assert_allclose((np.asarray(eye.trans) @ globe_center)[:3], before, atol=1e-12)
     assert np.linalg.norm(_xyz(eye.position) - np.array([5.0, 3.0, 40.0])) > 1.0  # the apex swings about it
 
 
 def test_horizontal_target_shifts_globe_center_toward_gaze() -> None:
-    """A deeper horizontal centre swings the globe centre toward the (rightward) gaze, no vertical move."""
+    """A deeper horizontal center swings the globe center toward the (rightward) gaze, no vertical move."""
     d0 = _apex_to_center(Eye(model=EyeModel(fovea_displacement=False)))
     eye = Eye(
         model=EyeModel(
@@ -78,7 +78,7 @@ def test_horizontal_target_shifts_globe_center_toward_gaze() -> None:
 
     eye.look_at(Position3D(20.0, 0.0, 0.0))  # purely horizontal, rightward
 
-    assert eye.position.x > 1e-3  # globe centre moved toward the gaze
+    assert eye.position.x > 1e-3  # globe center moved toward the gaze
     assert abs(eye.position.y) < 1e-9  # no vertical component for a horizontal target
 
 
@@ -99,7 +99,7 @@ def test_vertical_target_at_geometric_depth_does_not_move() -> None:
 
 
 def test_eye_still_aims_at_target_after_repivot() -> None:
-    """After re-pivoting, the optical axis from the (moved) globe centre still passes through the target."""
+    """After re-pivoting, the optical axis from the (moved) globe center still passes through the target."""
     d0 = _apex_to_center(Eye(model=EyeModel(fovea_displacement=False)))  # optical axis == aimed axis
     eye = Eye(
         model=EyeModel(

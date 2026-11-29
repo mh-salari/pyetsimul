@@ -148,7 +148,7 @@ def plot_setup(
             label=f"Eye {eye_idx + 1} Pupil Center",
         )
 
-        # Draw the optical axis from the eyeball centre; the cornea centre is off it when the cornea is tilted.
+        # Draw the optical axis from the eyeball center; the cornea center is off it when the cornea is tilted.
         optical_axis_start = eye_data["eyeball_center_world"]
         optical_axis_end = eye_data["optical_axis_end"]
         ax1.plot(
@@ -161,7 +161,7 @@ def plot_setup(
             label=f"Eye {eye_idx + 1} Optical Axis",
         )
 
-        # Draw the visual axis: from the fovea through the eyeball centre, out to the target's distance.
+        # Draw the visual axis: from the fovea through the eyeball center, out to the target's distance.
         # It ends on the target when look_at aimed the visual axis, and beside it for other look_at methods.
         fovea = np.array(eye_data["fovea_world"])[:3]
         eyeball_center = np.array(eye_data["eyeball_center_world"])[:3]
@@ -408,7 +408,7 @@ def _plot_corneal_reflections_for_eye(
 ) -> None:
     """Plot, for one eye, the corneal reflection of each light toward each camera, with the light's path to it.
 
-    Each point has the colour of its light. A dashed line runs from the light to the point and a dotted line from
+    Each point has the color of its light. A dashed line runs from the light to the point and a dotted line from
     the point to the camera that sees it, so the glints of different cameras can be told apart.
     """
     if lights is not None and not isinstance(lights, list):

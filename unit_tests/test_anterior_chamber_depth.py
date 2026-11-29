@@ -7,7 +7,7 @@ from pyetsimul.core.eye_model import EyeModel, get_eye_model
 
 
 def pupil_depth(eye: Eye) -> float:
-    """Distance on the optical axis from the corneal apex to the pupil centre, in mm."""
+    """Distance on the optical axis from the corneal apex to the pupil center, in mm."""
     return eye.get_pupil_position().z - eye.cornea.get_apex_position().z
 
 

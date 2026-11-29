@@ -86,8 +86,8 @@ def test_reflection_along_the_normal_equals_the_matlab_value(x: float) -> None:
     npt.assert_allclose(direction, [0.0, 0.0, -1.0], rtol=1e-14, atol=1e-15)
 
 
-def test_ray_from_the_centre_of_a_sphere_is_reflected_straight_back() -> None:
-    """A ray from the centre of a sphere meets it one radius along its direction and returns to the centre."""
+def test_ray_from_the_center_of_a_sphere_is_reflected_straight_back() -> None:
+    """A ray from the center of a sphere meets it one radius along its direction and returns to the center."""
     sphere = SphereSurface(np.zeros(3), 1.5)
     point, direction, passed = trace_one([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [Reflection(sphere)])
     assert passed

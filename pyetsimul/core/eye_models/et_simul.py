@@ -8,9 +8,9 @@ from ..pupil_decentration import PupilDecentrationConfig
 from ..rotation_center import EyeballCenter
 
 # Spherical cornea, anterior radius 7.98 mm; single anterior-surface refraction (air -> cornea 1.376).
-# "center" placement fixes the curvature centre via CENTER_TO_ROTATION, and scale_with_radius rescales
+# "center" placement fixes the curvature center via CENTER_TO_ROTATION, and scale_with_radius rescales
 # the eye dimensions with the corneal radius -- together reproducing the 2008 et_simul MATLAB geometry
-# this model is validated against: apex -12.33 mm, curvature centre -4.35 mm, and the radius-scaled
+# this model is validated against: apex -12.33 mm, curvature center -4.35 mm, and the radius-scaled
 # values for non-default corneas.
 _CORNEA = SphericalCornea(
     anterior_radius=7.98,

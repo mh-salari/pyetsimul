@@ -82,7 +82,7 @@ def test_cornea_trans_is_the_eye_transform_without_a_tilt() -> None:
 
 
 def test_glint_lies_on_the_tilted_cornea() -> None:
-    """The glint on a tilted spherical cornea is one anterior radius from the centre that cornea_trans gives."""
+    """The glint on a tilted spherical cornea is one anterior radius from the center that cornea_trans gives."""
     model = get_eye_model("PyEtSimul").copy(
         cornea=SphericalCornea(), cornea_tilt=CornealTilt("optical_axis", 5.0, 3.0, 5.0, 3.0)
     )
@@ -97,8 +97,8 @@ def test_glint_lies_on_the_tilted_cornea() -> None:
     assert distance == pytest.approx(eye.cornea.anterior_radius, abs=1e-9)
 
 
-def test_centre_of_curvature_stays_on_the_eye_axis() -> None:
-    """The corneal surfaces turn about the centre of curvature of the anterior surface, which does not move."""
+def test_center_of_curvature_stays_on_the_eye_axis() -> None:
+    """The corneal surfaces turn about the center of curvature of the anterior surface, which does not move."""
     cornea = Eye().cornea
     assert cornea._tilt_active()
     pivot = cornea._pivot_array()
@@ -108,7 +108,7 @@ def test_centre_of_curvature_stays_on_the_eye_axis() -> None:
 
 
 def coaxial_image(eye: Eye) -> tuple[np.ndarray, np.ndarray, Camera]:
-    """Glint and pupil centre, in pixels, of an eye that fixates a camera with a light at the camera."""
+    """Glint and pupil center, in pixels, of an eye that fixates a camera with a light at the camera."""
     eye.position = Position3D(0, 600, 0)
     eye.set_rest_orientation_at_target(Position3D(0, 0, 0), up=Position3D(0, 0, 1))
     eye.look_at(Position3D(0, 0, 0))
@@ -122,9 +122,9 @@ def coaxial_image(eye: Eye) -> tuple[np.ndarray, np.ndarray, Camera]:
 
 @pytest.mark.parametrize("use_posterior_surface", [True, False])
 def test_tilt_does_not_move_the_glint_of_a_spherical_cornea(use_posterior_surface: bool) -> None:
-    """The front sphere turns about its own centre, so its glint stays where it is.
+    """The front sphere turns about its own center, so its glint stays where it is.
 
-    With only the front surface the pupil image stays too. The back surface has another centre, which the tilt
+    With only the front surface the pupil image stays too. The back surface has another center, which the tilt
     moves, so with it the pupil image may change.
     """
     base = get_eye_model("PyEtSimul").copy(cornea=SphericalCornea(use_posterior_surface=use_posterior_surface))
@@ -138,8 +138,8 @@ def test_tilt_does_not_move_the_glint_of_a_spherical_cornea(use_posterior_surfac
 
 
 @pytest.mark.parametrize(("which_eye", "nasal_x"), [("right", -1.0), ("left", 1.0)])
-def test_fixation_glint_is_nasal_of_the_pupil_centre(which_eye: str, nasal_x: float) -> None:
-    """With the fixation target, light and camera on one line, the glint lies nasal of the pupil centre.
+def test_fixation_glint_is_nasal_of_the_pupil_center(which_eye: str, nasal_x: float) -> None:
+    """With the fixation target, light and camera on one line, the glint lies nasal of the pupil center.
 
     Pande & Hillman (1993) measured 0.36 mm (SD 0.21 mm) in 50 eyes.
     """

@@ -2,7 +2,7 @@
 
 Real camera lenses bend the image (radial and tangential distortion); a pinhole does not. PyEtSimul's Camera
 takes OpenCV intrinsics and distortion coefficients and applies them when it images an eye, so the apparent
-pupil contour, its centre, and the glints come out warped exactly as that lens would warp them. This picks one
+pupil contour, its center, and the glints come out warped exactly as that lens would warp them. This picks one
 lens from a menu of real eye-tracker cameras, builds a matched pinhole (same focal length and resolution, zero
 distortion) and the distorted lens, points both at one eye, and opens an interactive view: move the eye and
 target with the keyboard to watch the distorted pupil pull away from the pinhole one, most at the edges of the
@@ -122,7 +122,7 @@ distorted = Camera(name=lens["name"], camera_matrix=lens["camera_matrix"], dist_
 
 base = get_eye_model("PyEtSimul")
 eye = Eye(model=base)
-# Positions are in millimetres; +x right, +y depth (away from the camera), +z up.
+# Positions are in millimeters; +x right, +y depth (away from the camera), +z up.
 target = Position3D(0, 0, 0)  # the point the eye gazes at (move it with the arrow keys)
 eye.position = Position3D(0, 30, 0)  # ~30 mm in front, like a head-mounted eye camera
 eye.set_rest_orientation_at_target(target, up=Position3D(0, 0, 1))  # rest it facing the camera

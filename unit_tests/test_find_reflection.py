@@ -85,6 +85,6 @@ def test_light_at_the_camera_reflects_along_the_normal(surface: Surface) -> None
 
 @pytest.mark.parametrize("surface", SURFACES.values(), ids=SURFACES.keys())
 def test_no_glint_for_a_light_opposite_the_camera(surface: Surface) -> None:
-    """A light and a camera on opposite sides of the centre of the surface give no glint."""
+    """A light and a camera on opposite sides of the center of the surface give no glint."""
     opposite = Position3D(*(2 * surface.center - as_array(CAMERA)))
     assert find_reflection(opposite, CAMERA, surface) is None

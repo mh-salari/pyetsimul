@@ -1,7 +1,7 @@
 """Compare three model eyes by their parameters, what they render, and their shape.
 
 Eye(model="...") selects a complete optical and geometric spec. The first table lists each model's parameters;
-the second renders one fixed scene through each and reports the pupil centre and glint; the cross-section figure
+the second renders one fixed scene through each and reports the pupil center and glint; the cross-section figure
 draws each model's geometry side by side. A row that differs between the columns shows up as a difference in
 shape.
 """
@@ -17,7 +17,7 @@ from pyetsimul.visualization import plot_eye_cross_section
 MODELS = ["PyEtSimul", "et_simul", "gkaModelEye"]
 models = {name: get_eye_model(name) for name in MODELS}
 
-# Positions are in millimetres; +x right, +y depth (away from the camera), +z up.
+# Positions are in millimeters; +x right, +y depth (away from the camera), +z up.
 # One fixed scene. The eye is given a rest orientation facing the scene (toward -y) so its gaze is a small,
 # realistic rotation rather than the ~90 deg swing the default identity rest would force.
 eye_position = Position3D(0, 250, 100)  # where the eye sits in the scene
@@ -45,11 +45,11 @@ PARAMETERS = {
     "posterior surface": lambda m: "yes" if m.cornea.use_posterior_surface else "no",
     "refractive index (cornea / aqueous)": lambda m: f"{m.cornea.refractive_index:.3f} / {m.n_aqueous_humor:.3f}",
     "angle kappa alpha/beta (deg)": lambda m: f"{m.fovea_alpha_deg}, {m.fovea_beta_deg}",
-    "rotation centre": lambda m: type(m.rotation_center).__name__,
+    "rotation center": lambda m: type(m.rotation_center).__name__,
     "look-at convention": lambda m: m.look_at_method,
 }
 OUTPUTS = {
-    "pupil centre (px)": lambda img: f"({img.pupil_center.x:.1f}, {img.pupil_center.y:.1f})",
+    "pupil center (px)": lambda img: f"({img.pupil_center.x:.1f}, {img.pupil_center.y:.1f})",
     "glint (px)": lambda img: f"({img.corneal_reflections[0].x:.1f}, {img.corneal_reflections[0].y:.1f})",
 }
 
@@ -62,7 +62,7 @@ print("\nRendered output (the same scene through each model)")
 print(tabulate(output_rows, headers=["output", *MODELS], tablefmt="grid"))
 
 # Each model's geometry drawn side by side, in its own frame.
-ROTATION_DESC = {"EyeballCenter": "fixed pivot (eyeball centre)", "RotationCenter": "gaze-dependent pivot"}
+ROTATION_DESC = {"EyeballCenter": "fixed pivot (eyeball center)", "RotationCenter": "gaze-dependent pivot"}
 LOOKAT_DESC = {
     "visual_axis": "visual axis on target",
     "optical_then_kappa": "optical axis, then kappa",

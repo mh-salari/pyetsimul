@@ -1,4 +1,4 @@
-"""Unit tests for the limbus plane: centred on the eye axis, and not moved by a tilt of the corneal surfaces."""
+"""Unit tests for the limbus plane: centered on the eye axis, and not moved by a tilt of the corneal surfaces."""
 
 import numpy as np
 import pytest
@@ -22,12 +22,12 @@ def sag(rho: np.ndarray, radius: float, k: float) -> np.ndarray:
 
 @pytest.mark.parametrize("which_eye", ["right", "left"])
 def test_limbus_stays_on_the_eye_axis_when_the_cornea_tilts(which_eye: str) -> None:
-    """A tilt of the corneal surfaces leaves the limbus plane centred on the eye axis and facing along it."""
-    expected_centre, expected_normal = eye_with_cornea_tilt(UNTILTED, which_eye).cornea._limbus_plane()
-    centre, normal = eye_with_cornea_tilt(TILTED, which_eye).cornea._limbus_plane()
-    np.testing.assert_allclose(centre, expected_centre, atol=1e-12)
+    """A tilt of the corneal surfaces leaves the limbus plane centered on the eye axis and facing along it."""
+    expected_center, expected_normal = eye_with_cornea_tilt(UNTILTED, which_eye).cornea._limbus_plane()
+    center, normal = eye_with_cornea_tilt(TILTED, which_eye).cornea._limbus_plane()
+    np.testing.assert_allclose(center, expected_center, atol=1e-12)
     np.testing.assert_allclose(normal, expected_normal, atol=1e-12)
-    np.testing.assert_allclose(centre[:2], 0.0, atol=1e-12)
+    np.testing.assert_allclose(center[:2], 0.0, atol=1e-12)
     np.testing.assert_allclose(normal, [0.0, 0.0, 1.0], atol=1e-12)
 
 
@@ -35,7 +35,7 @@ def test_limbus_stays_on_the_eye_axis_when_the_cornea_tilts(which_eye: str) -> N
 def test_limbus_ring_lies_on_the_limbus_plane(cornea_tilt: CornealTilt) -> None:
     """Every point of the limbus ring on the corneal surface lies on the limbus plane, also for a tilted cornea."""
     cornea = eye_with_cornea_tilt(cornea_tilt).cornea
-    centre, normal = cornea._limbus_plane()
+    center, normal = cornea._limbus_plane()
     apex = cornea._apex_array()
     phi = np.linspace(0.0, 2.0 * np.pi, 73)
     rho = cornea.limbus_ring_radius(phi)
@@ -45,14 +45,14 @@ def test_limbus_ring_lies_on_the_limbus_plane(cornea_tilt: CornealTilt) -> None:
         sag(rho, cornea.anterior_radius, cornea.anterior_k),
     ])
     ring_local = (np.column_stack([ring_own, np.ones(len(phi))]) @ cornea.trans.T)[:, :3]
-    np.testing.assert_allclose((ring_local - centre) @ normal, 0.0, atol=1e-12)
+    np.testing.assert_allclose((ring_local - center) @ normal, 0.0, atol=1e-12)
 
 
 def test_points_in_front_of_the_limbus_plane_are_on_the_cornea() -> None:
     """Just in front of the limbus plane is on the cornea, just behind it is not."""
     cornea = eye_with_cornea_tilt(TILTED).cornea
-    centre, normal = cornea._limbus_plane()
-    points = np.array([centre - 1e-6 * normal, centre + 1e-6 * normal])
+    center, normal = cornea._limbus_plane()
+    points = np.array([center - 1e-6 * normal, center + 1e-6 * normal])
     assert cornea.points_within_cornea(points).tolist() == [True, False]
 
 

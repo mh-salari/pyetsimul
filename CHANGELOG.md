@@ -77,13 +77,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   instead of across the screen. Now the keys move the target and the eyes across the plane the eye looks at.
   `InteractiveControls` takes `screen_axes` as a required keyword argument; it no longer assumes x and z.
 
-- **Changed: an orientation set by hand turns the eye about its rotation centre and is kept.**
+- **Changed: an orientation set by hand turns the eye about its rotation center and is kept.**
   The orientation of an eye can be set by hand with `eye.orientation = R`. A real eye rotates
-  around a point inside it, 12 to 15 mm behind the cornea, and `look_at` rotates the eye around that rotation centre.
+  around a point inside it, 12 to 15 mm behind the cornea, and `look_at` rotates the eye around that rotation center.
   Before, setting the orientation by hand rotated the eye around the front of the cornea instead, so the eyeball
   ended up where a real eye never goes. The eye also still reported its old target, and the next time it was placed,
   or its rest orientation or model changed, it turned back to that target and the orientation was lost. Now the eye
-  rotates around its rotation centre into that orientation, drops its target, and keeps the orientation fixed in the
+  rotates around its rotation center into that orientation, drops its target, and keeps the orientation fixed in the
   world when it is placed again or its rest orientation or model changes. With `hold_fixation=False` it returns to its rest pose
   instead. `eye.trans` is read-only, so the pose is changed only through these calls. An eye saved with version 6.0.0
   or earlier does not load.
@@ -106,17 +106,17 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   temporal and 0.15° down in left eyes. The `et_simul` and `gkaModelEye` eye models keep their cornea on the optical
   axis, as in their sources. `tilt_x_deg` and `tilt_y_deg` are removed.
 
-- **Fixed: a tilted cornea turned around its apex instead of its centre of curvature.**
-  Before, a tilt turned the cornea around its apex, which moved the cornea's centre of curvature off the eye's axis,
-  and the glint with it. Now the corneal surfaces turn around the centre of curvature of the front surface, which
+- **Fixed: a tilted cornea turned around its apex instead of its center of curvature.**
+  Before, a tilt turned the cornea around its apex, which moved the cornea's center of curvature off the eye's axis,
+  and the glint with it. Now the corneal surfaces turn around the center of curvature of the front surface, which
   stays on the eye's axis. With the eye looking at a light next to the camera, the glint lies nasal of the pupil
-  centre, as measured in real eyes (Pande & Hillman, 1993; Yang et al., 2002).
+  center, as measured in real eyes (Pande & Hillman, 1993; Yang et al., 2002).
 
 - **Fixed: the glint size and the plots used the untilted cornea.**
   A cornea gives its positions (`cornea.center`, `get_posterior_center()`) in its own frame, which its tilt rotates.
   Before, the glint size, the setup, anatomy and cross-section plots and `eye.pprint()` used the cornea as if it were
   not tilted. Now `cornea.trans` takes these positions to eye-local coordinates and `eye.cornea_trans` to world
-  coordinates, and these places use them. The setup plot draws the optical axis from the eyeball centre.
+  coordinates, and these places use them. The setup plot draws the optical axis from the eyeball center.
 
 - **Fixed: the simplified glint was checked against the limbus at the wrong point.**
   `find_corneal_reflection_simple` gives the glint as the mirror image of the light, about half a corneal radius
@@ -132,7 +132,7 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   that pointed downward. The `optical_then_kappa` method already turned the eye the right way. Now a positive
   `fovea_beta_deg` means the visual axis is above the optical axis everywhere.
 
-- **Changed: the default pupil sits 0.148 mm nasal and 0.083 mm superior of the corneal centre.**
+- **Changed: the default pupil sits 0.148 mm nasal and 0.083 mm superior of the corneal center.**
   Before, the default was 0.27 mm nasal and 0.20 mm superior, which Wyatt (1995) measured in 23 subjects in the dark.
   Because the default pupil is 6 mm wide in the simulator, we changed the default position to the one that Yang,
   Thompson & Burns (2002) measured in 130 eyes at a pupil diameter of 6.37 mm.
@@ -238,6 +238,10 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
 - **Fixed: `pprint` of a toric cornea did not show its astigmatism.**
   Before, the table that `ToricCornea.pprint()` prints had the rows of a conic cornea only. Now it also has the size
   of the anterior astigmatism in mm and its axis in degrees.
+
+- **Changed: `eye.rotation_centre` is now `eye.rotation_center`.**
+  Before, two properties of the eye had the British spelling, `rotation_centre` and `rotation_centre_depth_mm`. Now
+  they are `rotation_center` and `rotation_center_depth_mm`, like the other names in the package.
 
 ## [6.0.0] - 2026-11-15
 

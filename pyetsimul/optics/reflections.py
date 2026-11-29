@@ -47,7 +47,7 @@ def _reflection_mismatch(
 ) -> tuple[Triple, Triple] | None:
     """Reflection-law mismatch at the surface point that the search parameters name, and that point.
 
-    The point lies in the direction ``bisector + a * across[0] + b * across[1]`` from the centre of the surface.
+    The point lies in the direction ``bisector + a * across[0] + b * across[1]`` from the center of the surface.
     The mismatch is the unit direction of the ray reflected there minus the unit direction from the point to the
     camera. It is the zero vector at the glint. None if the direction does not meet the surface.
     """
@@ -97,9 +97,9 @@ def _reflection_residuals(
 def find_reflection(light_pos: Position3D, camera_pos: Position3D, surface: Surface) -> Point3D | None:
     """Find the glint of a light on a surface, the point where a ray from the light reflects to the camera.
 
-    The search starts in the direction that bisects the directions from the centre of the surface to the light
+    The search starts in the direction that bisects the directions from the center of the surface to the light
     and to the camera, and moves along two directions perpendicular to it. Two are needed because on a surface
-    that is not a sphere the glint does not have to lie in the plane of the light, the centre and the camera.
+    that is not a sphere the glint does not have to lie in the plane of the light, the center and the camera.
 
     Args:
         light_pos: Position of the light.
@@ -115,7 +115,7 @@ def find_reflection(light_pos: Position3D, camera_pos: Position3D, surface: Surf
     camera_distance, light_distance = np.linalg.norm(to_camera), np.linalg.norm(to_light)
     if not (camera_distance > 0.0 and light_distance > 0.0):
         debug(
-            f"No glint found: the light at {light_pos} or the camera at {camera_pos} is at the centre of the surface"
+            f"No glint found: the light at {light_pos} or the camera at {camera_pos} is at the center of the surface"
         )
         return None
 

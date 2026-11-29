@@ -63,7 +63,7 @@ a model with the new value:
 - The ``cr_3d_lists`` argument of ``plot_camera_view_of_eye``.
 - ``order_points_by_angle`` in ``homography_normalization_utils``.
 
-Behaviour that code may rely on
+Behavior that code may rely on
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **An eye keeps looking at its target.** After ``eye.look_at(target)``, assigning ``eye.position`` or setting a
@@ -98,13 +98,13 @@ Results that change
   the visual axis through the target. Before, the axis passed 0.13 deg beside it. Pupil and glint positions in
   the image move by a small amount for every gaze direction.
 - **An eye with an eyelid.** The eyelid stays fixed to the face when the eye turns.
-- **An eye with an** ``EyeballCenter``. It rotates about the centre of the eyeball, not about the corneal apex.
+- **An eye with an** ``EyeballCenter``. It rotates about the center of the eyeball, not about the corneal apex.
 - **A non-zero** ``torsion_deg``.
 - **Realistic pupils.** The shape stays the same when the size changes. Outlines of pupils with a seed differ
   from those of version 5.
 - **The default pupil decentration.** A dilating pupil moves temporally. In version 5 it moved nasally.
 - **The glint size of a light source with a diameter.**
-- **A camera with a calibrated camera matrix.** Image coordinates are measured from the centre of the image.
+- **A camera with a calibrated camera matrix.** Image coordinates are measured from the center of the image.
 - **Datasets.** Sweeps of angle kappa and of other eye-model parameters now change the eye. Sweeps of a cornea
   parameter no longer move the corneal apex. A composed variation generates all its combinations. Glint noise
   with a seed differs from glint to glint.
@@ -136,7 +136,7 @@ is built like this:
 
    model = EyeModel(cornea=SphericalCornea(), off_axis_pupil=OffAxisPupilConfig(enabled=False))
 
-**The default rotation centres.** They lie 14.8 mm (horizontal) and 12.2 mm (vertical) behind the corneal
+**The default rotation centers.** They lie 14.8 mm (horizontal) and 12.2 mm (vertical) behind the corneal
 apex. In version 4 they lay at 14.7 mm and 12.0 mm. Eye positions after a rotation shift by up to about
 0.1 mm. The depths of version 4 are set like this:
 
@@ -147,12 +147,12 @@ apex. In version 4 they lay at 14.7 mm and 12.0 mm. Eye positions after a rotati
    from pyetsimul.core import get_eye_model
 
    model = get_eye_model("PyEtSimul")
-   centre = replace(model.rotation_center, horizontal_depth_mm=14.7, vertical_depth_mm=12.0)
-   model = model.copy(rotation_center=centre)
+   center = replace(model.rotation_center, horizontal_depth_mm=14.7, vertical_depth_mm=12.0)
+   model = model.copy(rotation_center=center)
 
 **Variations.** ``GenericEyeVariation`` no longer takes a ``description`` argument.
 
-**Warnings.** A pupil centre or diameter that cannot be fitted prints a warning that names what was reported
+**Warnings.** A pupil center or diameter that cannot be fitted prints a warning that names what was reported
 instead.
 
 From Version 3
@@ -189,12 +189,12 @@ no longer takes ``which_eye``.
 ``look_at_target_line_of_sight``.
 
 **Where the eye sits.** ``Eye.position`` is the position of the corneal apex. In version 3 it was the position
-of the eyeball centre, so an eye given the same position now sits further back, by the distance from its
-corneal apex to its eyeball centre (12.33 mm for the default eye of version 3.6).
+of the eyeball center, so an eye given the same position now sits further back, by the distance from its
+corneal apex to its eyeball center (12.33 mm for the default eye of version 3.6).
 
-**How the eye turns.** The default eye turns about two rotation centres (Fick). It moves slightly as it turns,
+**How the eye turns.** The default eye turns about two rotation centers (Fick). It moves slightly as it turns,
 so ``Eye.position`` changes after a ``look_at``. ``Eye.placement`` is the position the eye was given. An eye
-with one fixed rotation centre is built with ``EyeModel(rotation_center=EyeballCenter())``.
+with one fixed rotation center is built with ``EyeModel(rotation_center=EyeballCenter())``.
 
 **The cornea.** Changing the corneal radius no longer moves the corneal apex or rescales the eye. A cornea
 that behaves as in version 3 is built with

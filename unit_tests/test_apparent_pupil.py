@@ -44,11 +44,11 @@ def span(points: list[Point2D]) -> float:
     return ((max(xs) - min(xs)) + (max(ys) - min(ys))) / 2.0
 
 
-def centre_and_diameter(eye: Eye, camera: Camera) -> tuple[np.ndarray, float]:
-    """Centre and diameter of the pupil in the camera image, in pixels."""
+def center_and_diameter(eye: Eye, camera: Camera) -> tuple[np.ndarray, float]:
+    """Center and diameter of the pupil in the camera image, in pixels."""
     boundary = get_pupil_image(eye, camera).boundary_points
-    centre = calculate_pupil_center_from_boundary(boundary, camera.camera_matrix.resolution, "ellipse")
-    return np.array([centre.x, centre.y]), calculate_pupil_diameter_from_boundary(boundary)
+    center = calculate_pupil_center_from_boundary(boundary, camera.camera_matrix.resolution, "ellipse")
+    return np.array([center.x, center.y]), calculate_pupil_diameter_from_boundary(boundary)
 
 
 def wavy_contour() -> np.ndarray:
@@ -57,8 +57,8 @@ def wavy_contour() -> np.ndarray:
     return np.column_stack([2.0 * np.cos(t) + 0.3 * np.cos(3 * t), 1.5 * np.sin(t)]) + np.array([5.0, -3.0])
 
 
-def outline_around_its_centre(eye: Eye) -> np.ndarray:
-    """The pupil outline of an eye as (N, 2) points in the pupil plane, measured from the pupil centre."""
+def outline_around_its_center(eye: Eye) -> np.ndarray:
+    """The pupil outline of an eye as (N, 2) points in the pupil plane, measured from the pupil center."""
     boundary = eye.pupil.get_boundary_points()
     return boundary[:2].T - np.array([eye.pupil.pos_pupil.x, eye.pupil.pos_pupil.y])
 
@@ -125,7 +125,7 @@ def test_apparent_size_takes_the_shape_registered_for_it() -> None:
 
 
 def test_decentration_solver_recovers_the_coefficients() -> None:
-    """The solver finds the decentration coefficients that produced a shift of the pupil centre in the image."""
+    """The solver finds the decentration coefficients that produced a shift of the pupil center in the image."""
     constricted, dilated = 3.0, 6.0
     coefficients = (0.04, -0.02)
 
@@ -135,10 +135,10 @@ def test_decentration_solver_recovers_the_coefficients() -> None:
     decentration.baseline_diameter = constricted / corneal_magnification(eye, camera)
     decentration.x_coeff, decentration.y_coeff = coefficients
     set_apparent_pupil_diameter(eye, camera, constricted)
-    centre_constricted, diameter_constricted = centre_and_diameter(eye, camera)
+    center_constricted, diameter_constricted = center_and_diameter(eye, camera)
     set_apparent_pupil_diameter(eye, camera, dilated)
-    centre_dilated, diameter_dilated = centre_and_diameter(eye, camera)
-    shift = (centre_dilated - centre_constricted) / (diameter_dilated - diameter_constricted)
+    center_dilated, diameter_dilated = center_and_diameter(eye, camera)
+    shift = (center_dilated - center_constricted) / (diameter_dilated - diameter_constricted)
 
     other, other_camera = eye_and_camera()
     other.decentration_config.baseline_diameter = constricted / corneal_magnification(other, other_camera)
@@ -176,9 +176,9 @@ def test_search_and_ray_find_the_same_points_of_the_pupil_plane() -> None:
 def test_outline_beside_the_eye_cannot_be_taken_back() -> None:
     """An image point whose ray passes beside the cornea raises an error."""
     eye, camera = eye_and_camera()
-    centre = get_pupil_image(eye, camera).center
+    center = get_pupil_image(eye, camera).center
     with pytest.raises(ValueError, match="back-projection failed"):
-        backproject_contour(eye, camera, [Point2D(centre.x + 400.0, centre.y)])
+        backproject_contour(eye, camera, [Point2D(center.x + 400.0, center.y)])
 
 
 def test_shape_from_an_outline_in_the_image_is_the_shape_of_the_pupil() -> None:
@@ -186,44 +186,44 @@ def test_shape_from_an_outline_in_the_image_is_the_shape_of_the_pupil() -> None:
     eye, camera = eye_and_camera()
     eye.set_pupil_from_contour(wavy_contour())
     eye.resize_pupil(4.0)
-    outline = outline_around_its_centre(eye)
+    outline = outline_around_its_center(eye)
 
     other, _ = eye_and_camera()
     other.register_pupil_shape(4.0, backproject_contour(eye, camera, get_pupil_image(eye, camera).boundary_points))
     other.set_pupil_diameter(4.0)
-    npt.assert_allclose(outline_around_its_centre(other), outline, atol=1e-8)
+    npt.assert_allclose(outline_around_its_center(other), outline, atol=1e-8)
 
 
 def test_pupil_from_a_contour_has_its_shape_at_every_size() -> None:
     """The pupil takes the shape and the mean diameter of a contour, and a new diameter only scales it."""
     eye, _ = eye_and_camera()
     contour = wavy_contour()
-    around_centre = contour - contour.mean(axis=0)
-    mean_radius = np.hypot(around_centre[:, 0], around_centre[:, 1]).mean()
+    around_center = contour - contour.mean(axis=0)
+    mean_radius = np.hypot(around_center[:, 0], around_center[:, 1]).mean()
 
     eye.set_pupil_from_contour(contour)
     assert isinstance(eye.pupil, ContourPupil)
     assert eye.get_pupil_diameter() == pytest.approx(2.0 * mean_radius)
-    npt.assert_allclose(outline_around_its_centre(eye), around_centre, atol=1e-12)
+    npt.assert_allclose(outline_around_its_center(eye), around_center, atol=1e-12)
 
     eye.set_pupil_diameter(5.0)
     assert eye.get_pupil_diameter() == pytest.approx(5.0)
-    npt.assert_allclose(outline_around_its_centre(eye), around_centre * 2.5 / mean_radius, atol=1e-12)
+    npt.assert_allclose(outline_around_its_center(eye), around_center * 2.5 / mean_radius, atol=1e-12)
 
 
 def test_registered_shape_is_taken_when_its_size_is_set() -> None:
     """A shape registered for a diameter becomes the pupil when that diameter is set, and stays for other sizes."""
     eye, _ = eye_and_camera()
     contour = wavy_contour()
-    around_centre = contour - contour.mean(axis=0)
-    mean_radius = np.hypot(around_centre[:, 0], around_centre[:, 1]).mean()
+    around_center = contour - contour.mean(axis=0)
+    mean_radius = np.hypot(around_center[:, 0], around_center[:, 1]).mean()
 
     eye.register_pupil_shape(4.0, contour)
     assert isinstance(eye.pupil, EllipticalPupil)
 
     eye.set_pupil_diameter(4.0)
     assert isinstance(eye.pupil, ContourPupil)
-    npt.assert_allclose(outline_around_its_centre(eye), around_centre * 2.0 / mean_radius, atol=1e-12)
+    npt.assert_allclose(outline_around_its_center(eye), around_center * 2.0 / mean_radius, atol=1e-12)
 
     eye.set_pupil_diameter(5.0)
     assert isinstance(eye.pupil, ContourPupil)

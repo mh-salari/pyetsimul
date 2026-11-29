@@ -5,7 +5,7 @@ Builds three PyEtSimul eyes that differ only in cornea type: a sphere, a conic (
 of each. The apparent pupil is almost identical across the three because refraction is dominated by the shared
 apex curvature, while the glints separate because each reflects off the cornea away from the apex, where the
 shapes diverge. So cornea type is a glint-dominated effect; the apparent pupil is robust to it. The printed
-spreads quantify this, and the overlay distinguishes the coincident pupils/centres by line style and marker.
+spreads quantify this, and the overlay distinguishes the coincident pupils/centers by line style and marker.
 """
 
 import matplotlib.pyplot as plt
@@ -18,14 +18,14 @@ from pyetsimul.types import Position3D
 from pyetsimul.visualization import plot_camera_view_of_eye
 
 TYPES = ["spherical", "conic", "toric"]
-PUPIL_COLORS = ["#d62728", "#1f77b4", "#9467bd"]  # red, blue, purple (pupil + centre)
+PUPIL_COLORS = ["#d62728", "#1f77b4", "#9467bd"]  # red, blue, purple (pupil + center)
 GLINT_COLORS = ["#f1c40f", "#2ca02c", "#e67e22"]  # yellow, green, orange
 LINESTYLES = ["-", ":", "--"]
-CENTRE_MARKERS = ["+", "x", "."]
+CENTER_MARKERS = ["+", "x", "."]
 
 base = get_eye_model("PyEtSimul")
 radius = base.cornea.anterior_radius  # held fixed across types, so only the cornea shape varies
-# Positions are in millimetres; +x right, +y depth (away from the camera), +z up.
+# Positions are in millimeters; +x right, +y depth (away from the camera), +z up.
 lights = [Light(position=Position3D(120, 0, 0)), Light(position=Position3D(-120, 0, 0))]  # each gives one glint
 target = Position3D(-120, 0, 100)  # eccentric gaze, so the pupil and glints sample the cornea off its apex
 
@@ -46,9 +46,9 @@ results = [render(t) for t in TYPES]
 images = [image for image, _ in results]
 cameras = [camera for _, camera in results]
 
-pupil_centres = np.array([[img.pupil_center.x, img.pupil_center.y] for img in images])
+pupil_centers = np.array([[img.pupil_center.x, img.pupil_center.y] for img in images])
 glints = np.array([[img.corneal_reflections[0].x, img.corneal_reflections[0].y] for img in images])
-print(f"pupil-centre spread across cornea types: {np.linalg.norm(np.ptp(pupil_centres, axis=0)):.2f} px")
+print(f"pupil-center spread across cornea types: {np.linalg.norm(np.ptp(pupil_centers, axis=0)):.2f} px")
 print(f"glint spread across cornea types:        {np.linalg.norm(np.ptp(glints, axis=0)):.2f} px")
 
 fig, ax = plt.subplots(figsize=(8, 8))
@@ -58,7 +58,7 @@ plot_camera_view_of_eye(
     camera_colors=PUPIL_COLORS,
     glint_colors=GLINT_COLORS,
     pupil_linestyles=LINESTYLES,
-    center_markers=CENTRE_MARKERS,
+    center_markers=CENTER_MARKERS,
     ax=ax,
     zoom=True,
     legend=False,
@@ -66,11 +66,11 @@ plot_camera_view_of_eye(
 
 handles = []
 for cornea_type, pupil, glint, linestyle, marker in zip(
-    TYPES, PUPIL_COLORS, GLINT_COLORS, LINESTYLES, CENTRE_MARKERS, strict=True
+    TYPES, PUPIL_COLORS, GLINT_COLORS, LINESTYLES, CENTER_MARKERS, strict=True
 ):
     handles.extend((
         Line2D([], [], color=pupil, lw=1.0, ls=linestyle, label=f"pupil {cornea_type}"),
-        Line2D([], [], color=pupil, marker=marker, ls="none", ms=5, mew=0.9, label=f"pupil centre {cornea_type}"),
+        Line2D([], [], color=pupil, marker=marker, ls="none", ms=5, mew=0.9, label=f"pupil center {cornea_type}"),
         Line2D([], [], color=glint, marker="*", ls="none", ms=6, label=f"glint {cornea_type}"),
     ))
 

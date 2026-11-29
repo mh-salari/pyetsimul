@@ -1,7 +1,7 @@
 """1:1 validation of the ``gkaModelEye`` named model against the gkaModelEye reference.
 
 ``../matlab/run_reference.m`` generates ``../reference.json`` with gkaModelEye; this test rebuilds the same
-scene with ``Eye(model="gkaModelEye")`` and asserts the pupil centre and glint match per gaze target. The eye
+scene with ``Eye(model="gkaModelEye")`` and asserts the pupil center and glint match per gaze target. The eye
 is posed by the model's own eyePose convention (``optical_axis_target_direction``) and imaged through a Camera
 in FickRotation mode that reproduces gkaModelEye's non-orthonormal projection, so the comparison isolates the
 eye optics.
@@ -31,16 +31,16 @@ REFERENCE = Path(__file__).resolve().parent.parent / "reference.json"
 # et_simul reproduction reaches.
 TOLERANCE_PX = 0.05
 # Sensor of gkaModelEye's default scene geometry (createSceneGeometry, 'sensorResolution'). gkaModelEye counts
-# pixels from the top-left corner of the image and PyEtSimul from its centre.
+# pixels from the top-left corner of the image and PyEtSimul from its center.
 SENSOR_RESOLUTION = Point2D(640, 480)
-IMAGE_CENTRE_PX = np.array([SENSOR_RESOLUTION.x / 2.0, SENSOR_RESOLUTION.y / 2.0])
+IMAGE_CENTER_PX = np.array([SENSOR_RESOLUTION.x / 2.0, SENSOR_RESOLUTION.y / 2.0])
 
 
 def build_eye(eye_pos: np.ndarray) -> Eye:
     """A gkaModelEye eye placed by its apex at ``eye_pos``, kappa zeroed so the optical axis aims at the target.
 
     Zeroing the displacement angles makes ``look_at`` point the optical axis straight at the target, matching
-    a gaze driven by bare azimuth/elevation. The cornea, indices and rotation centres stay as the model spec.
+    a gaze driven by bare azimuth/elevation. The cornea, indices and rotation centers stay as the model spec.
     """
     model = get_eye_model("gkaModelEye").copy(fovea_alpha_deg=0.0, fovea_beta_deg=0.0)
     eye = Eye(model=model, which_eye="right")
@@ -75,15 +75,15 @@ def apparent_pupil_rim(eye: Eye, camera: Camera) -> np.ndarray:
     return refracted[keep]
 
 
-def pupil_centre(rim_px: np.ndarray) -> np.ndarray:
-    """Least-squares ellipse-fit centre of the projected pupil rim, in pixels (gkaModelEye reports the same)."""
+def pupil_center(rim_px: np.ndarray) -> np.ndarray:
+    """Least-squares ellipse-fit center of the projected pupil rim, in pixels (gkaModelEye reports the same)."""
     pts = [Point2D(x=float(x), y=float(y)) for x, y in rim_px]
     c = calculate_pupil_center_from_boundary(pts, Point2D(x=1.0, y=1.0), center_method="ellipse")
     return np.array([c.x, c.y])
 
 
 def render_target(eye: Eye, camera: Camera, light: Light, target: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(pupil centre, glint) in gkaModelEye's image pixels (top-left origin) for one gaze target.
+    """(pupil center, glint) in gkaModelEye's image pixels (top-left origin) for one gaze target.
 
     look_at uses the gkaModelEye model's own default method (optical_axis_target_direction), so the eye is
     posed by gka's eyePose convention and the comparison is the eye optics alone.
@@ -93,11 +93,11 @@ def render_target(eye: Eye, camera: Camera, light: Light, target: np.ndarray) ->
     rim_px = camera.project(list(starmap(Position3D, rim))).image_points.T
     glint_3d = np.asarray(find_corneal_reflection(eye, light, camera), float).ravel()[:3]
     glint_px = camera.project(Position3D(*glint_3d)).image_points[:, 0]
-    return pupil_centre(rim_px) + IMAGE_CENTRE_PX, glint_px + IMAGE_CENTRE_PX
+    return pupil_center(rim_px) + IMAGE_CENTER_PX, glint_px + IMAGE_CENTER_PX
 
 
 def test_gkaModelEye_matches_reference() -> None:  # noqa: N802  (named after the gkaModelEye model)
-    """Eye(model='gkaModelEye') reproduces the gkaModelEye pupil centre and glint at every target."""
+    """Eye(model='gkaModelEye') reproduces the gkaModelEye pupil center and glint at every target."""
     reference = json.loads(REFERENCE.read_text())
     scene = reference["scene"]
     eye_pos = np.array(scene["eye_position_mm"], float)
@@ -112,7 +112,7 @@ def test_gkaModelEye_matches_reference() -> None:  # noqa: N802  (named after th
             pupil_center,
             result["pupil_center_px"],
             atol=TOLERANCE_PX,
-            err_msg=f"pupil centre mismatch at target {result['target_mm']}",
+            err_msg=f"pupil center mismatch at target {result['target_mm']}",
         )
         np.testing.assert_allclose(
             glint,

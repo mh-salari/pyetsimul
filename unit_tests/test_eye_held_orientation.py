@@ -1,4 +1,4 @@
-"""Unit tests for an orientation set by hand: it turns the eye about its rotation centre and is kept in the world."""
+"""Unit tests for an orientation set by hand: it turns the eye about its rotation center and is kept in the world."""
 
 import numpy as np
 import pytest
@@ -21,7 +21,7 @@ def placed_eye(model: object = "PyEtSimul", hold_fixation: bool = True) -> Eye:
 
 
 @pytest.mark.parametrize("model", ["PyEtSimul", get_eye_model("PyEtSimul").copy(rotation_center=EyeballCenter())])
-def test_orientation_turns_about_the_rotation_centre(model: object) -> None:
+def test_orientation_turns_about_the_rotation_center(model: object) -> None:
     """Setting the orientation that look_at reached gives the same pose, origin included."""
     looking = placed_eye(model)
     looking.look_at(TARGET)

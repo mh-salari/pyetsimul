@@ -16,7 +16,7 @@ from ..optics.reflections import find_corneal_reflection
 from ..types import Position3D
 
 CORNEA_SURFACE_STEPS = 20  # grid points of the drawn corneal cap, radially and around the axis
-OPTICAL_AXIS_LENGTH = 20.0  # mm, length of the drawn optical axis from the eyeball centre
+OPTICAL_AXIS_LENGTH = 20.0  # mm, length of the drawn optical axis from the eyeball center
 
 
 def prepare_eye_data_for_plots(
@@ -142,16 +142,16 @@ def _prepare_single_eye_data(eye: Eye, look_at_target: Position3D) -> dict[str, 
     cornea_center = eye.cornea.center
     pupil_center = eye.pupil.pos_pupil
 
-    # Transform anatomical points to world coordinates; the cornea centre turns with the tilt of the cornea.
+    # Transform anatomical points to world coordinates; the cornea center turns with the tilt of the cornea.
     cornea_center_world = Position3D.from_array(eye.cornea_trans @ np.array(cornea_center))
     pupil_world = transform_point(pupil_center)
-    # The visual axis runs from the fovea through the eyeball centre.
+    # The visual axis runs from the fovea through the eyeball center.
     fovea_world = transform_point(eye.fovea_position)
     eyeball_center_world = transform_point(Position3D(0.0, 0.0, eye.eyeball_center_z))
 
     cornea_surface_x, cornea_surface_y, cornea_surface_z = _anterior_cap_world(eye)
 
-    # The optical axis, drawn from the eyeball centre, which lies on it.
+    # The optical axis, drawn from the eyeball center, which lies on it.
     optical_axis_direction_local = np.array([0, 0, -1, 0])  # negative z in homogeneous coordinates
     optical_axis_direction_world = transform_point(optical_axis_direction_local)
     optical_axis_end = Position3D(

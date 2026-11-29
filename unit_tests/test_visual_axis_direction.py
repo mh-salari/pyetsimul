@@ -19,7 +19,7 @@ def test_fovea_is_temporal_and_below_the_optical_axis(which_eye: str, temporal_x
 
 @pytest.mark.parametrize(("which_eye", "nasal_x"), [("right", -1.0), ("left", 1.0)])
 def test_visual_axis_leaves_the_eye_nasally_and_upward(which_eye: str, nasal_x: float) -> None:
-    """The visual axis runs from the fovea through the eyeball centre, so it points nasally and upward."""
+    """The visual axis runs from the fovea through the eyeball center, so it points nasally and upward."""
     eye = Eye(which_eye=which_eye)
     axis = eye._visual_axis_local()
     assert axis[0] * nasal_x > 0

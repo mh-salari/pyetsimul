@@ -245,7 +245,7 @@ def _snell_residual(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Snell residual ``n_out sin θ_cam - n_inside sin θ_obj`` for candidate refraction directions.
 
-    Each direction points from the centre of the surface to a trial surface point. The residual is zero when
+    Each direction points from the center of the surface to a trial surface point. The residual is zero when
     the incidence and transmission angles at that point satisfy Snell's law for the path from the object to the
     camera. Also returns the surface point, normal, and the two ray directions for the caller's Newton step.
     """
@@ -269,8 +269,8 @@ def find_refraction_surface_batch(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Refraction points on a single surface for ``(N, 3)`` object points.
 
-    The search has two stages. Stage 1 finds the solution in the plane of the camera, the centre of the surface
-    and the object. The direction from the centre to the refraction point is interpolated between the direction
+    The search has two stages. Stage 1 finds the solution in the plane of the camera, the center of the surface
+    and the object. The direction from the center to the refraction point is interpolated between the direction
     to the object and the direction to the camera by ``alpha in [0, 1]``. The Snell residual changes sign once
     over this range, so a bisection finds its root on the surface itself. Stage 2 is for a surface that is not
     a sphere, where the refraction point leaves that plane slightly. A 2D Newton search in ``(alpha, beta)``
@@ -293,7 +293,7 @@ def find_refraction_surface_batch(
             direction(alpha, np.zeros_like(alpha), 0.0), camera, objects, surface, n_outside, n_inside
         )[0]
 
-    # Stage 1: in-plane Snell root in alpha in [0, 1] by vectorised bisection.
+    # Stage 1: in-plane Snell root in alpha in [0, 1] by vectorized bisection.
     lo = np.zeros(objects.shape[0])
     hi = np.ones(objects.shape[0])
     f_lo = snell(lo)
@@ -307,7 +307,7 @@ def find_refraction_surface_batch(
     alpha = 0.5 * (lo + hi)
 
     # Stage 2: 2D Newton in (alpha, beta) for the out-of-plane correction. perp spans the direction normal
-    # to the camera-centre-object plane (an arbitrary perpendicular when the two directions are collinear).
+    # to the camera-center-object plane (an arbitrary perpendicular when the two directions are collinear).
     perp = _cross(to_cam, to_obj)
     pn = np.linalg.norm(perp, axis=-1)
     bad = pn < 1e-15
@@ -347,7 +347,7 @@ def _find_refraction_sphere_batch(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Refraction points on a single sphere surface for ``(N, 3)`` object points.
 
-    On a sphere the refraction point stays in the camera-centre-object plane, so a single 1D solve
+    On a sphere the refraction point stays in the camera-center-object plane, so a single 1D solve
     suffices: ``alpha in [0, 1]`` interpolates the surface normal between the to-object and to-camera
     directions, and the Snell residual is monotonic and sign-changing in alpha, so a bracketed bisection
     finds the unique root.

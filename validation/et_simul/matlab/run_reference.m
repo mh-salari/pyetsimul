@@ -16,7 +16,7 @@ function run_reference()
     light_pos = [95; 435; -115];
     pupil_diameter_mm = 6.0;
 
-    % Gaze sweep on the screen plane (y = 0): centre + four cardinal midpoints of the calibration area.
+    % Gaze sweep on the screen plane (y = 0): center + four cardinal midpoints of the calibration area.
     screen_w = 531.36;
     screen_h = 298.98;
     cal_half_w = 0.88 * screen_w / 2;

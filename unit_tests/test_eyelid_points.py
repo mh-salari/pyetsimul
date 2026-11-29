@@ -22,7 +22,7 @@ def points_of(lid: Eyelid, seed: int = 0) -> np.ndarray:
 
 
 def test_points_lie_on_the_sphere_of_the_eyelid() -> None:
-    """Every point is one radius away from the centre of the eyelid."""
+    """Every point is one radius away from the center of the eyelid."""
     lid = eyelid()
     center = np.array([lid.center.x, lid.center.y, lid.center.z])
     npt.assert_allclose(np.linalg.norm(points_of(lid) - center, axis=1), RADIUS, atol=1e-9)

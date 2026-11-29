@@ -208,7 +208,7 @@ Placement versus Position
 
 ``placement`` is the position the eye was commanded to and the point it re-pivots about.
 ``position`` is the eye-local origin in world coordinates after the re-pivot, so it moves as the
-eye turns to off-axis targets. ``rotation_centre`` reports the azimuth center in world
+eye turns to off-axis targets. ``rotation_center`` reports the azimuth center in world
 coordinates.
 
 Placing an Eye That Looks at a Target
