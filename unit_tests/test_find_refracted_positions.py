@@ -1,9 +1,16 @@
-"""Unit tests for Eye.find_refracted_position method."""
+"""Unit tests for find_refracted_positions: where a point inside an eye appears on its cornea from a viewpoint."""
 
 import numpy as np
 
 from pyetsimul.core.eye import Eye
+from pyetsimul.optics.pupil_imaging import find_refracted_positions
 from pyetsimul.types.geometry import Position3D
+
+
+def refracted_position(eye: Eye, viewpoint: Position3D, point: Position3D) -> Position3D | None:
+    """Where one point appears on the cornea, or None if it is not seen through the visible cornea."""
+    on_cornea, seen = find_refracted_positions(eye, viewpoint, np.array([[point.x, point.y, point.z]], dtype=float))
+    return Position3D(*on_cornea[0]) if seen[0] else None
 
 
 def test_basic_refraction() -> None:
@@ -16,7 +23,7 @@ def test_basic_refraction() -> None:
     # Object position inside eye (slightly off-center)
     origin_point = Position3D(500.0, 200.0, -4000.0)
 
-    intersection_point = e.find_refracted_position(center_point, origin_point)
+    intersection_point = refracted_position(e, center_point, origin_point)
 
     # MATLAB reference values
     expected_i = np.array([
@@ -40,7 +47,7 @@ def test_close_camera() -> None:
     # Object position inside eye
     origin_point = Position3D(500.0, 200.0, -4000.0)
 
-    intersection_point = e.find_refracted_position(center_point, origin_point)
+    intersection_point = refracted_position(e, center_point, origin_point)
 
     # MATLAB reference values
     expected_i = np.array([
@@ -63,7 +70,7 @@ def test_refraction_impossible_geometry() -> None:
     center_point = Position3D(1000.0, 500.0, 50000.0)  # Normal camera position
     origin_point = Position3D(0.0, 0.0, 5000.0)  # Object in front of eye (outside)
 
-    intersection_point = e.find_refracted_position(center_point, origin_point)
+    intersection_point = refracted_position(e, center_point, origin_point)
 
     # Should return None when refraction is impossible
     assert intersection_point is None
@@ -75,5 +82,5 @@ def test_output_properties() -> None:
     center_point = Position3D(1000.0, 500.0, 50000.0)
     origin_point = Position3D(500.0, 200.0, -4000.0)
 
-    intersection_point = e.find_refracted_position(center_point, origin_point)
+    intersection_point = refracted_position(e, center_point, origin_point)
     assert isinstance(intersection_point, Position3D), "intersection_point should not be None for these inputs"

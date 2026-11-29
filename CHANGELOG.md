@@ -206,6 +206,12 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   Before, `eye.find_cr(light, camera)` called `find_corneal_reflection(eye, light, camera)` from
   `pyetsimul.optics.reflections`. Now the method is removed. Call the function.
 
+- **Removed: `Eye.find_refracted_position`.**
+  Before, `eye.find_refracted_position(camera_position, object_position)` gave the point on the cornea where one point
+  inside the eye appears to a camera. Now `find_refracted_positions(eye, viewpoint, points)` from
+  `pyetsimul.optics.pupil_imaging` does this for an `(N, 3)` array of points. It returns the points on the cornea, and
+  an array that is True for the points seen through the visible cornea.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

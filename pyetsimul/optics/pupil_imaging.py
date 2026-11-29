@@ -1,8 +1,4 @@
-"""Pupil imaging functions extracted from the Eye class.
-
-This module contains pupil imaging operations that were previously
-part of the Eye class, extracted for better modularity and testability.
-"""
+"""The pupil of an eye in the image of a camera, with its outline, its centre and its size."""
 
 import warnings
 from typing import TYPE_CHECKING
@@ -20,6 +16,7 @@ from ..types.imaging import PupilData
 if TYPE_CHECKING:
     from ..core.eye import Eye
 
+N_AIR = 1.0  # refractive index of the air in front of the eye
 MIN_ELLIPSE_POINTS = 5  # fewest points that determine an ellipse
 PUPIL_CENTER_METHODS = ("ellipse", "convex_hull", "center_of_mass")
 
@@ -27,6 +24,18 @@ PUPIL_CENTER_METHODS = ("ellipse", "convex_hull", "center_of_mass")
 _BACK_PROJECTION_SOLVER_TOL = 1e-14  # stopping tolerance of the solve on the offset, the cost and the gradient
 _BACK_PROJECTION_TOL_PX = 1e-9  # largest accepted distance between the image point and the projected solution
 _UNPROJECTABLE_RESIDUAL_PX = 1e6  # residual of a pupil-plane point that does not refract to the camera
+
+
+def find_refracted_positions(eye: "Eye", viewpoint: Position3D, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Find where ``(N, 3)`` points inside an eye appear on its cornea when they are seen from a viewpoint.
+
+    The points and the viewpoint are in world coordinates. Returns the points on the cornea in world coordinates,
+    and an array that is True for the points that are seen through the visible cornea.
+    """
+    refracted, valid = eye.cornea.find_refraction_batch(
+        viewpoint, points, N_AIR, eye.cornea.refractive_index, eye.trans, eye.model.n_aqueous_humor
+    )
+    return refracted, valid & eye.point_on_visible_cornea_batch(refracted)
 
 
 def get_pupil_boundary_image(eye: "Eye", camera: Camera, use_refraction: bool = True) -> PupilData:
@@ -157,9 +166,14 @@ def project_point_to_image(
         Point2D image coordinates, or None if the point does not refract to the camera or projects to NaN.
 
     """
-    observed = eye.find_refracted_position(camera.position, point) if use_refraction else point
-    if observed is None:
-        return None
+    observed = point
+    if use_refraction:
+        on_cornea, seen = find_refracted_positions(
+            eye, camera.position, np.array([[point.x, point.y, point.z]], dtype=float)
+        )
+        if not seen[0]:
+            return None
+        observed = Position3D(*on_cornea[0])
     image_points = camera.project([observed]).image_points
     if np.any(np.isnan(image_points[:, 0])):
         return None
