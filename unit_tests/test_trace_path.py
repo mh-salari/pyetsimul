@@ -5,7 +5,7 @@ import numpy.testing as npt
 import pytest
 
 from pyetsimul.optics.refraction_batch import Reflection, Refraction, trace_path
-from pyetsimul.optics.surfaces import ConicSurface, SphereSurface, Surface
+from pyetsimul.optics.surfaces import ConicSurface, PlacedSurface, SphereSurface, Surface
 
 N_AIR, N_GLASS = 1.0, 1.5
 
@@ -148,3 +148,29 @@ def test_ray_through_a_ball_and_back_off_a_mirror() -> None:
     assert passed
     npt.assert_allclose(point, [0.0, 0.0, 2.0], atol=1e-12)
     npt.assert_allclose(direction, [0.0, 0.0, -1.0], atol=1e-12)
+
+
+@pytest.mark.parametrize("step", [Refraction, Reflection], ids=["refraction", "reflection"])
+def test_path_through_a_turned_surface_equals_turning_the_rays_by_hand(step: type[Refraction | Reflection]) -> None:
+    """Rays followed through a turned and shifted conic are the rays followed in its own frame, turned back."""
+    conic = ConicSurface(np.array([0.0, 0.0, 7.8]), 7.8, -0.25)
+    angle = np.radians(9.0)
+    rotation = np.array([[np.cos(angle), 0.0, np.sin(angle)], [0.0, 1.0, 0.0], [-np.sin(angle), 0.0, np.cos(angle)]])
+    translation = np.array([0.3, -0.2, 1.5])
+    placed = PlacedSurface(conic, rotation, translation)
+
+    rng = np.random.default_rng(0)
+    origins = np.column_stack([rng.uniform(-2, 2, 25), rng.uniform(-2, 2, 25), np.full(25, -30.0)])
+    directions = np.column_stack([rng.uniform(-0.05, 0.05, 25), rng.uniform(-0.05, 0.05, 25), np.ones(25)])
+
+    def path(surface: Surface) -> list[Refraction | Reflection]:
+        return [Refraction(surface, 1.376)] if step is Refraction else [Reflection(surface)]
+
+    points, out, valid = trace_path(origins, directions, path(placed), 1.0)
+    own_points, own_out, own_valid = trace_path(
+        (origins - translation) @ rotation, directions @ rotation, path(conic), 1.0
+    )
+    assert valid.all()
+    npt.assert_array_equal(valid, own_valid)
+    npt.assert_allclose(points, own_points @ rotation.T + translation, rtol=0, atol=1e-11)
+    npt.assert_allclose(out, own_out @ rotation.T, rtol=0, atol=1e-12)

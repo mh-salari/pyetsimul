@@ -4,13 +4,30 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from pyetsimul.optics.surfaces import ConicSurface, SphereSurface, unit_rows
+from pyetsimul.optics.surfaces import ConicSurface, PlacedSurface, SphereSurface, Surface, unit_rows
 
 CENTER = np.array([1.0, -2.0, 3.0])
 RADIUS = 7.8
 SPHERE = SphereSurface(CENTER, RADIUS)
 CONIC = ConicSurface(CENTER, RADIUS, -0.25)
 TORIC = ConicSurface(CENTER, RADIUS, -0.25, axx=1.01, ayy=0.99, axy=0.004)
+
+
+def rotation_about(axis: str, angle_deg: float) -> np.ndarray:
+    """Rotation matrix for a turn about the x, y or z axis."""
+    c, s = np.cos(np.radians(angle_deg)), np.sin(np.radians(angle_deg))
+    return {
+        "x": np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]]),
+        "y": np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]]),
+        "z": np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]),
+    }[axis]
+
+
+# A turn about two axes and a shift, for a surface with its own position and direction.
+ROTATION = rotation_about("x", 12.0) @ rotation_about("y", -7.0)
+TRANSLATION = np.array([0.4, -0.3, 2.0])
+PLACED_CONIC = PlacedSurface(CONIC, ROTATION, TRANSLATION)
+PLACED_TORIC = PlacedSurface(TORIC, ROTATION, TRANSLATION)
 
 
 def directions(n: int = 50, seed: int = 0) -> np.ndarray:
@@ -170,8 +187,12 @@ def test_ray_beside_a_conic_does_not_meet_it() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("surface", [SPHERE, CONIC, TORIC], ids=["sphere", "conic", "toric"])
-def test_methods_for_one_ray_equal_the_methods_for_many(surface: SphereSurface | ConicSurface) -> None:
+@pytest.mark.parametrize(
+    "surface",
+    [SPHERE, CONIC, TORIC, PLACED_CONIC, PLACED_TORIC],
+    ids=["sphere", "conic", "toric", "placed conic", "placed toric"],
+)
+def test_methods_for_one_ray_equal_the_methods_for_many(surface: Surface) -> None:
     """The point and the normal for a single direction equal the row that the array methods give for it."""
     d = directions(20)
     points, found = surface.point_along(d)
@@ -187,3 +208,70 @@ def test_methods_for_one_ray_equal_the_methods_for_many(surface: SphereSurface |
 def test_direction_of_length_0_has_no_point(surface: SphereSurface | ConicSurface) -> None:
     """A direction of length 0 names no point of the surface."""
     assert surface.point_along_one((0.0, 0.0, 0.0)) is None
+
+
+# ---------------------------------------------------------------------------
+# A surface with its own position and direction
+# ---------------------------------------------------------------------------
+
+
+def test_placed_sphere_is_a_sphere_at_the_moved_center() -> None:
+    """A sphere looks the same from every side, so a placed sphere is the sphere at the moved center."""
+    placed = PlacedSurface(SPHERE, ROTATION, TRANSLATION)
+    moved = SphereSurface(ROTATION @ CENTER + TRANSLATION, RADIUS)
+    npt.assert_allclose(placed.center, moved.center, rtol=0, atol=1e-13)
+
+    d = directions(30, seed=1)
+    origins = moved.center - 40.0 * d + np.random.default_rng(2).normal(scale=2.0, size=d.shape)
+    points, meets = placed.intersect(origins, d)
+    expected, expected_meets = moved.intersect(origins, d)
+    assert meets.any()
+    npt.assert_array_equal(meets, expected_meets)
+    npt.assert_allclose(points[meets], expected[meets], rtol=0, atol=1e-11)
+    npt.assert_allclose(placed.normal(points[meets]), moved.normal(expected[meets]), rtol=0, atol=1e-12)
+    npt.assert_allclose(placed.point_along(d)[0], moved.point_along(d)[0], rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("surface", [CONIC, TORIC], ids=["conic", "toric"])
+def test_surface_placed_without_turn_or_shift_is_the_surface_itself(surface: ConicSurface) -> None:
+    """With the identity as rotation and no translation, the placed surface gives what the surface gives."""
+    placed = PlacedSurface(surface, np.eye(3), np.zeros(3))
+    d = directions(30, seed=3)
+    origins = CENTER - 40.0 * d
+    points, meets = placed.intersect(origins, d)
+    expected, expected_meets = surface.intersect(origins, d)
+    npt.assert_array_equal(meets, expected_meets)
+    npt.assert_array_equal(points[meets], expected[meets])
+    npt.assert_array_equal(placed.normal(points[meets]), surface.normal(expected[meets]))
+
+
+@pytest.mark.parametrize("placed", [PLACED_CONIC, PLACED_TORIC], ids=["conic", "toric"])
+def test_placed_surface_meets_a_ray_on_the_ray_and_on_the_turned_surface(placed: PlacedSurface) -> None:
+    """The crossing lies on the ray, in front of its origin, and taken back to the own frame it is on the surface."""
+    d = directions(40, seed=4)
+    origins = placed.center - 40.0 * d + np.random.default_rng(5).normal(scale=1.5, size=d.shape)
+    points, meets = placed.intersect(origins, d)
+    assert meets.sum() > 20
+    along = np.einsum("ij,ij->i", points[meets] - origins[meets], d[meets])
+    assert (along > 0.0).all()
+    npt.assert_allclose(points[meets], origins[meets] + along[:, None] * d[meets], rtol=0, atol=1e-10)
+    in_own_frame = (points[meets] - TRANSLATION) @ ROTATION
+    npt.assert_allclose(conic_equation(placed.surface, in_own_frame), 0.0, atol=1e-9)
+
+
+def test_conic_turned_half_round_has_its_apex_on_the_other_side() -> None:
+    """A conic has its apex on the -z side of its center. Turned 180 degrees about x, the apex is on the +z side."""
+    apex_distance = RADIUS / (1.0 - 0.25)
+    turned = PlacedSurface(ConicSurface(np.zeros(3), RADIUS, -0.25), rotation_about("x", 180.0), np.zeros(3))
+    points, meets = turned.intersect(np.array([[0.0, 0.0, 50.0]]), np.array([[0.0, 0.0, -1.0]]))
+    assert meets[0]
+    npt.assert_allclose(points[0], [0.0, 0.0, apex_distance], rtol=0, atol=1e-12)
+    npt.assert_allclose(turned.normal(points)[0], [0.0, 0.0, 1.0], rtol=0, atol=1e-12)
+
+
+def test_placed_surface_needs_a_rotation_matrix() -> None:
+    """A matrix that stretches or mirrors is not a rotation."""
+    with pytest.raises(ValueError, match="rotation"):
+        PlacedSurface(CONIC, 2.0 * np.eye(3), np.zeros(3))
+    with pytest.raises(ValueError, match="rotation"):
+        PlacedSurface(CONIC, np.diag([1.0, 1.0, -1.0]), np.zeros(3))

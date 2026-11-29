@@ -11,6 +11,7 @@ Triple = tuple[float, float, float]
 
 _MIN_RAY_PARAMETER = 1e-12  # a crossing nearer to the start of a ray than this distance is the start itself
 _MIN_GRADIENT_LENGTH = 1e-15  # a gradient shorter than this is zero and gives no normal
+_ROTATION_TOLERANCE = 1e-9  # a matrix is a rotation when it times its transpose is this close to the identity
 
 
 def unit_rows(vectors: np.ndarray) -> np.ndarray:
@@ -330,3 +331,108 @@ class ConicSurface(Surface):
         else:
             return None
         return cx + t * dx, cy + t * dy, cz + t * dz
+
+
+# ---------------------------------------------------------------------------
+# A surface with its own position and direction
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, eq=False)
+class PlacedSurface(Surface):
+    """A surface with its own position and direction.
+
+    ``surface`` is given in its own frame. A point of that frame lies at ``rotation @ point + translation`` in the
+    frame of the rays. The rays, points and directions that the methods take and return are in the frame of the
+    rays.
+
+    Attributes:
+        surface: The surface, in its own frame.
+        rotation: 3x3 rotation matrix from the own frame of the surface to the frame of the rays.
+        translation: Where the origin of the own frame lies in the frame of the rays, as an array of 3 numbers in mm.
+        center: The center of the surface in the frame of the rays.
+
+    Raises:
+        ValueError: If ``rotation`` is not a rotation matrix.
+
+    """
+
+    surface: Surface
+    rotation: np.ndarray
+    translation: np.ndarray
+    center: np.ndarray = field(init=False)
+    _rotation_rows: tuple[Triple, Triple, Triple] = field(init=False, repr=False)
+    _translation_xyz: Triple = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        """Check the rotation, and store it and the translation as arrays and as plain numbers."""
+        rotation = np.asarray(self.rotation, dtype=float)
+        translation = np.asarray(self.translation, dtype=float)
+        is_orthonormal = rotation.shape == (3, 3) and np.allclose(
+            rotation @ rotation.T, np.eye(3), rtol=0.0, atol=_ROTATION_TOLERANCE
+        )
+        if not (is_orthonormal and np.linalg.det(rotation) > 0.0):
+            raise ValueError(f"rotation must be a 3x3 rotation matrix, got {rotation.tolist()}.")
+        object.__setattr__(self, "rotation", rotation)
+        object.__setattr__(self, "translation", translation)
+        object.__setattr__(self, "center", rotation @ self.surface.center + translation)
+        object.__setattr__(self, "_rotation_rows", tuple(tuple(float(value) for value in row) for row in rotation))
+        object.__setattr__(self, "_translation_xyz", tuple(float(value) for value in translation))
+
+    def _to_own_frame(self, points: np.ndarray) -> np.ndarray:
+        """``(N, 3)`` points of the frame of the rays, in the own frame of the surface."""
+        return (points - self.translation) @ self.rotation
+
+    def _from_own_frame(self, points: np.ndarray) -> np.ndarray:
+        """``(N, 3)`` points of the own frame of the surface, in the frame of the rays."""
+        return points @ self.rotation.T + self.translation
+
+    def intersect(self, origins: np.ndarray, directions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Find where each ray first meets the surface, at or in front of its origin.
+
+        Returns the points, and an array that is True for the rays that meet the surface.
+        """
+        points, meets = self.surface.intersect(self._to_own_frame(origins), directions @ self.rotation)
+        return self._from_own_frame(points), meets
+
+    def normal(self, points: np.ndarray) -> np.ndarray:
+        """Unit normals of the surface at the given points, pointing away from its center."""
+        return self.surface.normal(self._to_own_frame(points)) @ self.rotation.T
+
+    def point_along(self, directions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Find the point of the surface that lies in each direction from its center.
+
+        Returns the points, and an array that is True where the direction meets the surface.
+        """
+        points, meets = self.surface.point_along(directions @ self.rotation)
+        return self._from_own_frame(points), meets
+
+    def _turn_into_own_frame(self, vector: Triple) -> Triple:
+        """One direction of the frame of the rays, in the own frame of the surface."""
+        (r00, r01, r02), (r10, r11, r12), (r20, r21, r22) = self._rotation_rows
+        x, y, z = vector
+        return r00 * x + r10 * y + r20 * z, r01 * x + r11 * y + r21 * z, r02 * x + r12 * y + r22 * z
+
+    def _turn_out_of_own_frame(self, vector: Triple) -> Triple:
+        """One direction of the own frame of the surface, in the frame of the rays."""
+        (r00, r01, r02), (r10, r11, r12), (r20, r21, r22) = self._rotation_rows
+        x, y, z = vector
+        return r00 * x + r01 * y + r02 * z, r10 * x + r11 * y + r12 * z, r20 * x + r21 * y + r22 * z
+
+    def normal_one(self, point: Triple) -> Triple:
+        """Unit normal of the surface at one point, pointing away from its center."""
+        tx, ty, tz = self._translation_xyz
+        own_point = self._turn_into_own_frame((point[0] - tx, point[1] - ty, point[2] - tz))
+        return self._turn_out_of_own_frame(self.surface.normal_one(own_point))
+
+    def point_along_one(self, direction: Triple) -> Triple | None:
+        """Find the point of the surface that lies in one direction from its center.
+
+        Returns None where the direction does not meet the surface.
+        """
+        own_point = self.surface.point_along_one(self._turn_into_own_frame(direction))
+        if own_point is None:
+            return None
+        x, y, z = self._turn_out_of_own_frame(own_point)
+        tx, ty, tz = self._translation_xyz
+        return x + tx, y + ty, z + tz

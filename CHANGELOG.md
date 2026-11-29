@@ -312,6 +312,10 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   Both are 0 and cannot be set, because a sphere is a conic with a conic constant of 0. Code that works with any
   cornea can read `cornea.anterior_k` without asking which kind of cornea it is.
 
+- **Added: a surface can have its own position and direction.**
+  `PlacedSurface(surface, rotation, translation)` from `pyetsimul.optics.surfaces` turns and shifts any surface. Rays
+  are followed through it like through any other surface.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
