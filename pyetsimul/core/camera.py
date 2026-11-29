@@ -132,7 +132,7 @@ class Camera:
         Setting it also makes it the orientation of the rest pose, from which ``pan_tilt`` and ``point_at``
         turn the camera.
         """
-        return self.trans.get_rotation()
+        return self.trans.rotation
 
     @orientation.setter
     def orientation(self, value: RotationMatrix) -> None:

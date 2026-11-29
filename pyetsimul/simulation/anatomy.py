@@ -146,7 +146,7 @@ class PupilSizeWithDecentrationVariation(GenericEyeVariation):
             seed_info = f"seed={config.individual_seed}" if config.individual_seed else "random"
             decentration_details += f", individual_variation ({seed_info})"
         else:
-            params_str = ", ".join(f"{k}={v:.2f}" for k, v in config.get_model_params().items())
+            params_str = ", ".join(f"{k}={v:.2f}" for k, v in config.model_params.items())
             decentration_details += f", population averages: {params_str}"
 
         return f"pupil diameter {min_mm:.1f}-{max_mm:.1f}mm with decentration ({self.num_steps} steps, {decentration_details})"

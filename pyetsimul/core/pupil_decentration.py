@@ -221,8 +221,9 @@ class PupilDecentrationConfig:
             self.x_coeff = x_mean + rng.normal(0, x_std)
             self.y_coeff = y_mean + rng.normal(0, y_std)
 
-    def get_model_params(self) -> dict:
-        """Get parameters to pass to model's calculate_offset method."""
+    @property
+    def model_params(self) -> dict:
+        """The parameters that the model's calculate_offset method takes."""
         return {"x_coeff": self.x_coeff, "y_coeff": self.y_coeff, "z_coeff": self.z_coeff}
 
     def serialize(self) -> dict:

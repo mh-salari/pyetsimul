@@ -789,8 +789,9 @@ class TransformationMatrix(np.ndarray):
         matrix[0:3, 3] = [translation.x, translation.y, translation.z]
         return cls(matrix)
 
-    def get_rotation(self) -> RotationMatrix:
-        """Extract the 3x3 rotation matrix."""
+    @property
+    def rotation(self) -> RotationMatrix:
+        """The rotation part of the transformation, as a 3x3 rotation matrix."""
         if self.shape != (4, 4):
             raise ValueError("Input must be a 4x4 matrix.")
 
@@ -804,8 +805,9 @@ class TransformationMatrix(np.ndarray):
 
         return RotationMatrix(rotation_matrix)
 
-    def get_translation(self) -> Position3D:
-        """Extract the translation vector as Position3D."""
+    @property
+    def translation(self) -> Position3D:
+        """The translation part of the transformation."""
         return Position3D(x=self[0, 3], y=self[1, 3], z=self[2, 3])
 
 

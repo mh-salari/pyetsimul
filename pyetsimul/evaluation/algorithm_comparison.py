@@ -56,8 +56,9 @@ class AlgorithmRanking:
         if self.pairwise_angular_diff:
             self._print_pairwise_comparisons()
 
-    def get_best_algorithm(self) -> str:
-        """Return best algorithm name."""
+    @property
+    def best_algorithm(self) -> str:
+        """The name of the best algorithm."""
         return min(self.rankings.keys(), key=lambda x: self.rankings[x])
 
     def get_top_n(self, n: int) -> list[str]:

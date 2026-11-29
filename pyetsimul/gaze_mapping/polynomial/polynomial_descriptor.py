@@ -86,8 +86,9 @@ class PolynomialDescriptor:
         # For same features: return total number of shared features
         return len(self.terms)
 
-    def get_term_descriptions(self) -> list[str] | list[list[str]]:
-        """Get human-readable term descriptions for display."""
+    @property
+    def term_descriptions(self) -> list[str] | list[list[str]]:
+        """Human-readable descriptions of the terms, for display."""
         if self.uses_different_xy_features:
             return [
                 [PolynomialDescriptor._format_term(order) for order in coord_orders] for coord_orders in self.orders

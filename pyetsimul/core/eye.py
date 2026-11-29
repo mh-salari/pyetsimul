@@ -129,7 +129,7 @@ class Eye:
         self._rest_orientation = RotationMatrix.identity()
         self._trans = TransformationMatrix.from_rotation(self._rest_orientation)
         self.eyelid_trans = TransformationMatrix.from_translation_and_rotation(
-            self._trans.get_translation(), self._rest_orientation
+            self._trans.translation, self._rest_orientation
         )
         self._placement = self.position
 
@@ -806,7 +806,7 @@ class Eye:
         return model.calculate_offset(
             current_diameter=current_diameter,
             baseline_diameter=self.decentration_config.baseline_diameter,
-            **self.decentration_config.get_model_params(),
+            **self.decentration_config.model_params,
         )
 
     def _pupil_position_on_axis(self) -> Position3D:

@@ -43,10 +43,6 @@ class EyeParameterVariation(ParameterVariation):
 class TargetVariation(ParameterVariation):
     """Base class for variations that provide gaze targets."""
 
-    def get_targets(self) -> list[Any]:
-        """Get all target values for this variation."""
-        return list(self.generate_values())
-
 
 class VariationStrategy(ABC):
     """Base strategy for using parameter variations."""

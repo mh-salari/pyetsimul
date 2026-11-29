@@ -298,6 +298,16 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   For one eye-local point, call `cornea.points_within_cornea(np.array([[x, y, z]]))[0]`. For a world point,
   `eye.point_within_cornea(p)` is unchanged.
 
+- **Changed: five more values are read as properties.**
+  `matrix.get_rotation()` and `matrix.get_translation()` of a `TransformationMatrix` are now `matrix.rotation` and
+  `matrix.translation`. `config.get_model_params()` of a `PupilDecentrationConfig` is now `config.model_params`.
+  `descriptor.get_term_descriptions()` of a `PolynomialDescriptor` is now `descriptor.term_descriptions`.
+  `ranking.get_best_algorithm()` of an `AlgorithmRanking` is now `ranking.best_algorithm`.
+
+- **Removed: `ExperimentConfig.get_gaze_target` and `TargetVariation.get_targets`.**
+  Read `config.gaze_target` for the gaze target. For the targets of a variation, call
+  `list(variation.generate_values())`.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

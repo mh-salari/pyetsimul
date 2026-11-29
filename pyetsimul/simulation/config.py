@@ -34,10 +34,6 @@ class ExperimentConfig:
         if not self.lights:
             raise ValueError("Must specify at least one light")
 
-    def get_gaze_target(self) -> Position3D | None:
-        """Get the gaze target if specified."""
-        return self.gaze_target
-
 
 # Helper factory functions for common setups
 def create_experiment_config(

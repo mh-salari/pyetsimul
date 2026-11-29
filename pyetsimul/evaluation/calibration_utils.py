@@ -51,7 +51,7 @@ def pprint_polynomial_parameters(et: EyeTracker) -> None:
 
         # Get polynomial term descriptions
         poly_info = get_polynomial_info(et.polynomial_name)
-        term_descriptions = poly_info.descriptor.get_term_descriptions()
+        term_descriptions = poly_info.descriptor.term_descriptions
 
         different_xy = poly_info.descriptor.uses_different_xy_features
         x_terms, y_terms = term_descriptions if different_xy else (term_descriptions, term_descriptions)
