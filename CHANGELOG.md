@@ -219,6 +219,15 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `pyetsimul.optics.pupil_imaging` returns a `PupilData` with `boundary_points` and `center`, and the other three are
   removed.
 
+- **Changed: the apparent pupil size and the decentration solver are functions in `pyetsimul.optics.apparent_pupil`.**
+  Before, they were methods of the eye that took a camera. `eye.corneal_magnification(camera)` is now
+  `corneal_magnification(eye, camera)`. `eye.set_pupil_diameter(d, apparent=True, camera=camera)` is now
+  `set_apparent_pupil_diameter(eye, camera, d)`, and `eye.set_pupil_diameter(d)` always sets the physical size.
+  `eye.solve_decentration_from_apparent(cx, cy, con, dil, camera)` is now
+  `solve_decentration_from_apparent(eye, camera, cx, cy, con, dil)`, and it no longer takes `max_iter` and `tol`. The
+  new `eye.resize_pupil(d)` changes the physical diameter and keeps the shape of the pupil, where
+  `eye.set_pupil_diameter(d)` first takes a shape that is registered for `d`.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

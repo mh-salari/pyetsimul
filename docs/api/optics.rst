@@ -16,6 +16,14 @@ Reflections
    :undoc-members:
    :show-inheritance:
 
+Apparent Pupil
+--------------
+
+.. automodule:: pyetsimul.optics.apparent_pupil
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 Surfaces
 --------
 

@@ -14,9 +14,6 @@ from pyetsimul.log import info, table
 from ..geometry.listings_law import calculate_eye_rotation
 from ..optics.pupil_imaging import (
     N_AIR,
-    calculate_pupil_center_from_boundary,
-    calculate_pupil_diameter_from_boundary,
-    get_pupil_image,
 )
 from ..types import Direction3D, Point2D, Position3D, PupilData, Ray, RotationMatrix, TransformationMatrix, Vector3D
 from .cornea import ConicCornea, Cornea, SphericalCornea
@@ -778,191 +775,33 @@ class Eye:
         self.pupil.set_radii(x_radius, y_radius)
         self._update_pupil_position()
 
-    def corneal_magnification(self, camera: "Camera") -> float:
-        """Ratio of the apparent (refracted) to the physical pupil size, for this eye's cornea.
+    def set_pupil_diameter(self, diameter: float) -> None:
+        """Set the physical diameter of the pupil.
 
-        The pupil boundary is projected to ``camera`` with and without refraction and the size ratio
-        returned. Dimensionless, set by the cornea's radius and conic constant.
-
-        Args:
-            camera: Camera the pupil is viewed through.
-
-        Returns:
-            Apparent / physical pupil-size ratio.
-
-        Raises:
-            ValueError: If the pupil does not project into the camera image with and without refraction.
-
-        """
-        refracted = get_pupil_image(self, camera, use_refraction=True).boundary_points
-        direct = get_pupil_image(self, camera, use_refraction=False).boundary_points
-        if not refracted or not direct:
-            raise ValueError("corneal_magnification: pupil did not project into the camera image.")
-
-        def span(points: list[Point2D]) -> float:
-            xs = [p.x for p in points]
-            ys = [p.y for p in points]
-            return ((max(xs) - min(xs)) + (max(ys) - min(ys))) / 2.0
-
-        return span(refracted) / span(direct)
-
-    def _physical_diameter_for_apparent(
-        self, apparent_diameter: float, camera: "Camera", max_iter: int = 50, tol: float = 1e-10
-    ) -> float:
-        """Physical pupil diameter whose refracted projection has ``apparent_diameter`` in ``camera``.
-
-        The corneal magnification varies with pupil size -- the conic cornea does not scale the pupil by a
-        single constant -- so a one-shot ``apparent_diameter / corneal_magnification`` under-sets the physical
-        pupil (the magnification is measured at the apparent size, not at the smaller physical size it should
-        be measured at). This iterates the fixed point ``physical = apparent_diameter /
-        corneal_magnification(physical)``, re-measuring the magnification at each candidate physical size until
-        the diameter settles to within ``tol`` mm. The magnification changes slowly with size, so each step
-        shrinks the change of the diameter by more than ten times.
+        When a pupil shape is registered for this diameter (``register_pupil_shape``), the pupil takes that shape
+        first. The pupil centre follows the new size when decentration is enabled.
 
         Args:
-            apparent_diameter: Target apparent (camera) pupil diameter in mm.
-            camera: Camera the apparent size is measured through.
-            max_iter: Maximum fixed-point iterations.
-            tol: Convergence tolerance on the physical diameter in mm.
-
-        Returns:
-            Physical pupil diameter in mm.
-
-        Raises:
-            RuntimeError: If the diameter does not settle within ``max_iter`` iterations.
+            diameter: Physical pupil diameter in mm, the size of the pupil behind the cornea.
 
         """
-        physical = float(apparent_diameter)
-        for _ in range(max_iter):
-            self.pupil.set_diameter(physical)
-            self._update_pupil_position()
-            updated = apparent_diameter / self.corneal_magnification(camera)
-            if abs(updated - physical) <= tol:
-                return updated
-            physical = updated
-        raise RuntimeError(
-            f"The physical pupil diameter for an apparent diameter of {apparent_diameter} mm did not settle to "
-            f"within {tol} mm in {max_iter} iterations."
-        )
-
-    def set_pupil_diameter(self, diameter: float, apparent: bool = False, camera: "Camera | None" = None) -> None:
-        """Set pupil diameter and update decentration if enabled.
-
-        Delegates to pupil object for diameter modification, then applies
-        decentration based on the new diameter if decentration is enabled.
-
-        Args:
-            diameter: Pupil diameter in mm. By default this is the physical pupil behind the cornea.
-            apparent: If True, ``diameter`` is the apparent (camera) pupil size seen *through* the cornea;
-                the physical pupil that the cornea refracts back up to ``diameter`` is recovered exactly by
-                ``_physical_diameter_for_apparent`` (iterating the size-dependent corneal magnification), so
-                the rendered apparent pupil matches ``diameter``. Requires ``camera``.
-            camera: Camera used to measure the corneal magnification when ``apparent`` is True.
-
-        Raises:
-            ValueError: If ``apparent`` is True but no camera is given.
-
-        """
-        # A pupil's shape can vary with its size; if a boundary is registered for this diameter
-        # (register_pupil_shape), adopt it before scaling so the shape matches the size.
         if diameter in self._size_shapes:
             self.pupil = create_pupil(
                 "contour", self.get_pupil_position(), None, None, contour=self._size_shapes[diameter]
             )
-        if apparent:
-            if camera is None:
-                raise ValueError("set_pupil_diameter(apparent=True) requires a camera to un-refract the size.")
-            diameter = self._physical_diameter_for_apparent(diameter, camera)
-        self.pupil.set_diameter(diameter)
-        self._update_pupil_position()
+        self.resize_pupil(diameter)
 
-    def _pupil_centre_and_diameter(self, camera: "Camera", center_method: str) -> tuple[np.ndarray, float]:
-        """The refracted pupil's ``center_method`` centre (px) and mean-axis ellipse diameter (px) in ``camera``."""
-        boundary = get_pupil_image(self, camera, use_refraction=True).boundary_points
-        if not boundary:
-            raise ValueError("solve_decentration_from_apparent: pupil did not project into the camera image.")
-        centre = calculate_pupil_center_from_boundary(boundary, camera.camera_matrix.resolution, center_method)
-        diameter = calculate_pupil_diameter_from_boundary(boundary)
-        return np.array([centre.x, centre.y]), float(diameter)
+    def resize_pupil(self, diameter: float) -> None:
+        """Change the physical diameter of the pupil and keep its shape.
 
-    def solve_decentration_from_apparent(
-        self,
-        image_cx: float,
-        image_cy: float,
-        apparent_con: float,
-        apparent_dil: float,
-        camera: "Camera",
-        target: Position3D | None = None,
-        center_method: str = "ellipse",
-        max_iter: int = 12,
-        tol: float = 1e-10,
-    ) -> tuple[float, float]:
-        """Eye-local decentration coefficients whose apparent render reproduces a measured image decentration.
-
-        The pupil centre shifts as the pupil changes size; in the camera image that is a centre displacement
-        per unit of apparent pupil-size change. ``image_cx, image_cy`` are that measured shift normalised by
-        the apparent pupil-diameter change (centre-shift px / mean-ellipse-axis-change px, so dimensionless),
-        at the ``apparent_con`` -> ``apparent_dil`` transition. The decentration is applied as an eye-local
-        pupil offset proportional to the physical diameter change; the image projection of that offset is
-        non-linear over the sub-millimetre shift, so a single linear inversion mis-scales it by several
-        percent. This renders the pupil with apparent sizing (adopting any registered per-size shape) at the
-        two diameters, measures the ``center_method`` pupil-centre shift over the mean-ellipse-axis diameter
-        change, and Newton-iterates the eye-local coefficients until the rendered ratio matches
-        ``(image_cx, image_cy)`` -- a 1:1 round-trip, converging in a few iterations.
-
-        ``center_method`` must match the pupil-centre method used downstream (e.g. by the gaze model), so the
-        inversion is consistent with how the centre is later read. The solve changes the eye: it looks at
-        ``target``, decentration is enabled, the pupil has the ``apparent_dil`` size, and ``decentration_config``
-        holds the returned coefficients. When the solve raises, it holds the last values tried.
+        The pupil centre follows the new size when decentration is enabled.
 
         Args:
-            image_cx: Measured image decentration x (centre-shift px / pupil-diameter-change px).
-            image_cy: Measured image decentration y.
-            apparent_con: First (constricted) apparent pupil diameter in mm.
-            apparent_dil: Second (dilated) apparent pupil diameter in mm.
-            camera: Camera the apparent decentration was measured in.
-            target: Gaze the decentration was measured at; defaults to the world origin.
-            center_method: Pupil-centre method ("ellipse", "convex_hull", "center_of_mass").
-            max_iter: Maximum Newton iterations.
-            tol: Convergence tolerance on the image-frame ratio.
-
-        Returns:
-            ``(x_coeff, y_coeff)`` eye-local decentration coefficients.
-
-        Raises:
-            RuntimeError: If the rendered ratio does not match the measured one to within ``tol`` in
-                ``max_iter`` iterations.
+            diameter: Physical pupil diameter in mm.
 
         """
-        self.look_at(target if target is not None else Position3D(0.0, 0.0, 0.0))
-        self.decentration_config.enabled = True
-
-        def rendered_ratio(ex: float, ey: float) -> np.ndarray:
-            self.decentration_config.x_coeff, self.decentration_config.y_coeff = ex, ey
-            self.set_pupil_diameter(apparent_con, apparent=True, camera=camera)
-            con_centre, con_diameter = self._pupil_centre_and_diameter(camera, center_method)
-            self.set_pupil_diameter(apparent_dil, apparent=True, camera=camera)
-            dil_centre, dil_diameter = self._pupil_centre_and_diameter(camera, center_method)
-            return (dil_centre - con_centre) / (dil_diameter - con_diameter)
-
-        measured = np.array([image_cx, image_cy])
-        ex, ey = image_cx, image_cy  # the image-frame value is a good first coefficient
-        eps = 0.005
-        for _ in range(max_iter):
-            current = rendered_ratio(ex, ey)
-            residual = measured - current
-            if float(np.hypot(*residual)) < tol:
-                return float(ex), float(ey)
-            jacobian = np.column_stack([
-                (rendered_ratio(ex + eps, ey) - current) / eps,
-                (rendered_ratio(ex, ey + eps) - current) / eps,
-            ])
-            step = np.linalg.solve(jacobian, residual)
-            ex, ey = ex + float(step[0]), ey + float(step[1])
-        raise RuntimeError(
-            f"The decentration coefficients for the measured image decentration ({image_cx}, {image_cy}) did not "
-            f"settle to within {tol} in {max_iter} iterations."
-        )
+        self.pupil.set_diameter(diameter)
+        self._update_pupil_position()
 
     def move_pupil_position(self, dx: float, dy: float, dz: float) -> None:
         """Move pupil position by given offset.

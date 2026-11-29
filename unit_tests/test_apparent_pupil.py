@@ -7,6 +7,11 @@ import pytest
 from pyetsimul.core import Camera, Eye
 from pyetsimul.core.eye_model import get_eye_model
 from pyetsimul.core.pupil import ContourPupil, EllipticalPupil
+from pyetsimul.optics.apparent_pupil import (
+    corneal_magnification,
+    set_apparent_pupil_diameter,
+    solve_decentration_from_apparent,
+)
 from pyetsimul.optics.pupil_imaging import (
     calculate_pupil_center_from_boundary,
     calculate_pupil_diameter_from_boundary,
@@ -65,7 +70,7 @@ def outline_around_its_centre(eye: Eye) -> np.ndarray:
 def test_cornea_magnifies_the_pupil(model: str) -> None:
     """Through the cornea the pupil looks between 5% and 20% larger than it is."""
     eye, camera = eye_and_camera(model)
-    assert 1.05 < eye.corneal_magnification(camera) < 1.20
+    assert 1.05 < corneal_magnification(eye, camera) < 1.20
 
 
 @pytest.mark.parametrize("model", MODELS)
@@ -73,17 +78,17 @@ def test_cornea_magnifies_the_pupil(model: str) -> None:
 def test_apparent_size_is_the_physical_size_times_the_magnification(model: str, apparent_diameter: float) -> None:
     """A pupil set to an apparent size is smaller than that size by the corneal magnification at its own size."""
     eye, camera = eye_and_camera(model)
-    eye.set_pupil_diameter(apparent_diameter, apparent=True, camera=camera)
+    set_apparent_pupil_diameter(eye, camera, apparent_diameter)
     physical = eye.get_pupil_diameter()
     assert physical < apparent_diameter
-    assert physical * eye.corneal_magnification(camera) == pytest.approx(apparent_diameter, abs=1e-9)
+    assert physical * corneal_magnification(eye, camera) == pytest.approx(apparent_diameter, abs=1e-9)
 
 
 @pytest.mark.parametrize("model", MODELS)
 def test_pupil_with_an_apparent_size_looks_that_large(model: str) -> None:
     """Through the cornea, a pupil with an apparent size of 4 mm looks as large as a 4 mm pupil without the cornea."""
     eye, camera = eye_and_camera(model)
-    eye.set_pupil_diameter(4.0, apparent=True, camera=camera)
+    set_apparent_pupil_diameter(eye, camera, 4.0)
     through_cornea = span(get_pupil_image(eye, camera).boundary_points)
 
     other, _ = eye_and_camera(model)
@@ -92,11 +97,24 @@ def test_pupil_with_an_apparent_size_looks_that_large(model: str) -> None:
     assert through_cornea == pytest.approx(without_cornea, rel=1e-6)
 
 
-def test_apparent_size_needs_a_camera() -> None:
-    """An apparent pupil size without a camera raises an error."""
+def test_resizing_the_pupil_does_not_take_a_registered_shape() -> None:
+    """Setting a diameter takes the shape registered for it, and resizing to that diameter does not."""
     eye, _ = eye_and_camera()
-    with pytest.raises(ValueError, match="requires a camera"):
-        eye.set_pupil_diameter(4.0, apparent=True)
+    eye.register_pupil_shape(4.0, wavy_contour(), apparent=False)
+    eye.resize_pupil(4.0)
+    assert isinstance(eye.pupil, EllipticalPupil)
+    assert eye.get_pupil_diameter() == pytest.approx(4.0)
+    eye.set_pupil_diameter(4.0)
+    assert isinstance(eye.pupil, ContourPupil)
+
+
+def test_apparent_size_takes_the_shape_registered_for_it() -> None:
+    """A pupil set to an apparent size takes the shape that is registered for that apparent size."""
+    eye, camera = eye_and_camera()
+    eye.register_pupil_shape(4.0, wavy_contour(), apparent=False)
+    set_apparent_pupil_diameter(eye, camera, 4.0)
+    assert isinstance(eye.pupil, ContourPupil)
+    assert eye.get_pupil_diameter() < 4.0
 
 
 # ---------------------------------------------------------------------------
@@ -112,18 +130,18 @@ def test_decentration_solver_recovers_the_coefficients() -> None:
     eye, camera = eye_and_camera()
     decentration = eye.decentration_config
     decentration.enabled = True
-    decentration.baseline_diameter = constricted / eye.corneal_magnification(camera)
+    decentration.baseline_diameter = constricted / corneal_magnification(eye, camera)
     decentration.x_coeff, decentration.y_coeff = coefficients
-    eye.set_pupil_diameter(constricted, apparent=True, camera=camera)
+    set_apparent_pupil_diameter(eye, camera, constricted)
     centre_constricted, diameter_constricted = centre_and_diameter(eye, camera)
-    eye.set_pupil_diameter(dilated, apparent=True, camera=camera)
+    set_apparent_pupil_diameter(eye, camera, dilated)
     centre_dilated, diameter_dilated = centre_and_diameter(eye, camera)
     shift = (centre_dilated - centre_constricted) / (diameter_dilated - diameter_constricted)
 
     other, other_camera = eye_and_camera()
-    other.decentration_config.baseline_diameter = constricted / other.corneal_magnification(other_camera)
-    solved = other.solve_decentration_from_apparent(
-        shift[0], shift[1], constricted, dilated, other_camera, target=STRAIGHT_AHEAD
+    other.decentration_config.baseline_diameter = constricted / corneal_magnification(other, other_camera)
+    solved = solve_decentration_from_apparent(
+        other, other_camera, shift[0], shift[1], constricted, dilated, target=STRAIGHT_AHEAD
     )
     npt.assert_allclose(solved, coefficients, atol=1e-9)
     assert other.decentration_config.enabled
