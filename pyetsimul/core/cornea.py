@@ -4,7 +4,7 @@ Defines abstract and concrete cornea models (spherical, conic, toric) for anatom
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import InitVar, dataclass, field, fields
+from dataclasses import InitVar, dataclass, field, fields, replace
 
 import numpy as np
 
@@ -12,6 +12,7 @@ from pyetsimul.log import info, table, warning
 
 from ..geometry import intersections
 from ..optics import reflections, refraction_batch, refractions
+from ..optics.surfaces import ConicSurface, SphereSurface, Surface
 from ..types import Direction3D, IntersectionResult, Point3D, Position3D, Ray, TransformationMatrix
 from .default_configs import CorneaDefaults
 
@@ -293,6 +294,48 @@ class Cornea(ABC):
             return points
         pivot = self._pivot_array()
         return (points - pivot) @ self._rotation().T + pivot
+
+    # ---------------------------------------------------------------------------
+    # The surfaces of the cornea, in its own frame
+    # ---------------------------------------------------------------------------
+
+    @abstractmethod
+    def _anterior_surface(self) -> Surface:
+        """The anterior surface of the cornea, in the cornea's own frame."""
+
+    @abstractmethod
+    def _posterior_surface(self) -> Surface:
+        """The posterior surface of the cornea, in the cornea's own frame."""
+
+    def _tear_surface(self) -> Surface:
+        """The front surface of the tear film, in the cornea's own frame.
+
+        It has the shape of the anterior surface and lies in front of it by the thickness of the tear film.
+        """
+        anterior = self._anterior_surface()
+        return replace(anterior, center=anterior.center - np.array([0.0, 0.0, self.tear_film_thickness]))
+
+    def _refracting_surfaces(
+        self, n_outside: float, n_cornea: float, n_aqueous: float
+    ) -> tuple[list[tuple[Surface, float]], float]:
+        """The refracting surfaces of this cornea, in its own frame, and the index of the medium the pupil lies in.
+
+        The surfaces are listed from the pupil outward, each with the refractive index of the medium in front
+        of it. With the posterior surface these are the posterior surface, the anterior surface and, with a
+        tear film, the front surface of the tear film. The pupil then lies in the aqueous humor. Without the
+        posterior surface the anterior surface is the only one, and the pupil lies in the corneal medium.
+        """
+        anterior = self._anterior_surface()
+        if not self.use_posterior_surface:
+            return [(anterior, n_outside)], n_cornea
+        posterior = self._posterior_surface()
+        if not self.use_tear_film:
+            return [(posterior, n_cornea), (anterior, n_outside)], n_aqueous
+        return [
+            (posterior, n_cornea),
+            (anterior, self.tear_refractive_index),
+            (self._tear_surface(), n_outside),
+        ], n_aqueous
 
     # ---------------------------------------------------------------------------
     # The limbus: a plane in eye-local coordinates that the tilt of the corneal surfaces does not move
@@ -752,6 +795,15 @@ class SphericalCornea(Cornea):
         center = self.get_posterior_center()
         return Direction3D(point.x - center.x, point.y - center.y, point.z - center.z).normalize()
 
+    def _anterior_surface(self) -> SphereSurface:
+        """The anterior sphere, in the cornea's own frame."""
+        return SphereSurface(np.array([self.center.x, self.center.y, self.center.z]), self.anterior_radius)
+
+    def _posterior_surface(self) -> SphereSurface:
+        """The posterior sphere, in the cornea's own frame."""
+        center = self.get_posterior_center()
+        return SphereSurface(np.array([center.x, center.y, center.z]), self.posterior_radius)
+
     def _find_reflection_own_frame(self, light: Position3D, camera: Position3D) -> Point3D | None:
         """Glint on the anterior sphere."""
         return reflections.find_reflection_sphere(light, camera, self.center, self.anterior_radius)
@@ -760,22 +812,11 @@ class SphericalCornea(Cornea):
         self, camera: np.ndarray, objects: np.ndarray, n_outside: float, n_cornea: float, n_aqueous: float
     ) -> tuple[np.ndarray, np.ndarray]:
         """Corneal points where ``(N, 3)`` objects refract toward the camera, through one or both spheres."""
-        center = np.array([self.center.x, self.center.y, self.center.z])
         if self.use_posterior_surface:
-            posterior = self.get_posterior_center()
-            return refraction_batch.find_refraction_dual_sphere_batch(
-                camera,
-                objects,
-                center,
-                self.anterior_radius,
-                np.array([posterior.x, posterior.y, posterior.z]),
-                self.posterior_radius,
-                n_outside,
-                n_cornea,
-                n_aqueous,
-            )
+            stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
+            return refraction_batch.find_refraction_stack_batch(camera, objects, stack, n_start)
         return refraction_batch.find_refraction_sphere_batch(
-            camera, objects, center, self.anterior_radius, n_outside, n_cornea
+            camera, objects, self._anterior_surface(), n_outside, n_cornea
         )
 
 
@@ -1033,30 +1074,19 @@ class ConicCornea(Cornea):
             return self.center
         return Position3D(self.center.x, self.center.y, self.center.z - self.tear_film_thickness)  # toward the apex
 
-    def _refracting_surfaces(self, n_outside: float, n_cornea: float, n_aqueous: float) -> tuple[list, float]:
-        """The refracting surfaces of this cornea in its own frame, for the solvers of ``refraction_batch``.
+    def _anterior_surface(self) -> ConicSurface:
+        """The anterior conic, in the cornea's own frame. It is toric when the cornea is."""
+        return ConicSurface(
+            np.array([self.center.x, self.center.y, self.center.z]),
+            self.anterior_radius,
+            self.anterior_k,
+            *self._anterior_lateral_coeffs(),
+        )
 
-        The surfaces are listed from the pupil outward, each with the refractive index of the medium in front
-        of it, followed by the index of the medium the pupil lies in. With the posterior surface these are the
-        posterior surface, the anterior surface (toric when the lateral coefficients are not symmetric) and,
-        with a tear film, the tear surface: the anterior shape shifted forward by the film thickness. Without
-        the posterior surface the anterior surface is the only one, and the pupil lies in the corneal medium.
-        """
-        center = np.array([self.center.x, self.center.y, self.center.z])
-        anterior_shape = (self.anterior_radius, self.anterior_k, *self._anterior_lateral_coeffs())
-        if not self.use_posterior_surface:
-            return [((center, *anterior_shape), n_outside)], n_cornea
-        pc = self.get_posterior_center()
-        posterior = (np.array([pc.x, pc.y, pc.z]), self.posterior_radius, self.posterior_k)
-        if not self.use_tear_film:
-            return [(posterior, n_cornea), ((center, *anterior_shape), n_outside)], n_aqueous
-        outer = self._outer_surface_center()
-        tear_center = np.array([outer.x, outer.y, outer.z])
-        return [
-            (posterior, n_cornea),
-            ((center, *anterior_shape), self.tear_refractive_index),
-            ((tear_center, *anterior_shape), n_outside),
-        ], n_aqueous
+    def _posterior_surface(self) -> ConicSurface:
+        """The posterior conic, in the cornea's own frame."""
+        center = self.get_posterior_center()
+        return ConicSurface(np.array([center.x, center.y, center.z]), self.posterior_radius, self.posterior_k)
 
     def _refract_ray_inward_own_frame(
         self, ray: Ray, n_outside: float, n_cornea: float, n_aqueous: float
@@ -1076,12 +1106,11 @@ class ConicCornea(Cornea):
         self, camera: np.ndarray, objects: np.ndarray, n_outside: float, n_cornea: float, n_aqueous: float
     ) -> tuple[np.ndarray, np.ndarray]:
         """Corneal points where ``(N, 3)`` objects refract toward the camera, through every refracting surface."""
-        stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
         if self.use_posterior_surface:
+            stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
             return refraction_batch.find_refraction_stack_batch(camera, objects, stack, n_start)
-        (center, radius, k, axx, ayy, axy), _n_in_front = stack[0]
         return refraction_batch.find_refraction_conic_batch(
-            camera, objects, center, radius, k, n_outside, n_cornea, axx, ayy, axy
+            camera, objects, self._anterior_surface(), n_outside, n_cornea
         )
 
 

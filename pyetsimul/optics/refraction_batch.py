@@ -8,28 +8,21 @@ Newton step for the out-of-plane (aspheric) and two-surface corrections -- so th
 refracts in one pass.
 
 Single-surface variants refract once (air <-> cornea). ``find_refraction_stack_batch`` refracts through a stack
-of surfaces, such as the posterior and anterior surfaces of a conic or toric cornea and a tear film, and
-``find_refraction_dual_sphere_batch`` through the two surfaces of a spherical cornea.
+of surfaces, such as the posterior and anterior surfaces of a cornea and a tear film.
 
-Inputs are plain numpy: ``camera`` is ``(3,)``, ``objects`` is ``(N, 3)``, surface centres are ``(3,)``.
+The inputs are numpy arrays. ``camera`` is ``(3,)`` and ``objects`` is ``(N, 3)``. A surface is a ``Surface`` object.
 Each public function returns ``(points (N, 3), valid (N,))``; rows with no real refraction path hold NaN.
 """
 
 import numpy as np
 
-# A surface is (center (3,), radius, conic constant) -- the conic constant is None for a sphere.
-_Surface = tuple[np.ndarray, float, float | None]
-# A refracting stack from the object side outward: each entry is (surface_params, refractive index behind it).
-_SurfaceStack = list[tuple[tuple, float]]
+from .surfaces import ConicSurface, SphereSurface, Surface, unit_rows
 
-_EPS_T = 1e-12  # smallest ray parameter accepted as a non-trivial surface crossing
+# The refracting surfaces from the object side outward, each with the refractive index of the medium in front
+# of it.
+_SurfaceStack = list[tuple[Surface, float]]
+
 _FD = 1e-7  # finite-difference step for the Newton Jacobians
-
-
-def _unit(v: np.ndarray) -> np.ndarray:
-    """Row-wise unit vectors of an ``(N, 3)`` array (zero rows left unchanged)."""
-    n = np.linalg.norm(v, axis=-1, keepdims=True)
-    return v / np.where(n > 0.0, n, 1.0)
 
 
 def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -42,143 +35,6 @@ def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
         ],
         axis=-1,
     )
-
-
-# ---------------------------------------------------------------------------
-# Vectorised surface primitives
-# ---------------------------------------------------------------------------
-
-
-def _conic_quadratic(
-    origins: np.ndarray,
-    dirs: np.ndarray,
-    center: np.ndarray,
-    radius: float,
-    k: float,
-    axx: float = 1.0,
-    ayy: float = 1.0,
-    axy: float = 0.0,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Coefficients (a, b, c) and discriminant of the ray-conic intersection quadratic for ``(N, 3)`` rays.
-
-    The conic with apex curvature ``radius`` (R) and conic constant ``k`` is
-    ``axx x^2 + ayy y^2 + 2 axy x y + (1 + k) z^2 - 2 R z = 0`` about an axis through ``center`` along +z (its
-    centre of curvature sits at z = center_z - R / (1 + k)). The lateral coefficients default to
-    ``axx = ayy = 1, axy = 0`` (rotationally symmetric); other values give a toric/astigmatic surface whose two
-    meridian apex radii are R/axx and R/ayy, with the cross term setting the astigmatic axis. Substituting a ray
-    ``origin + t dir`` gives ``a t^2 + b t + c = 0``; the discriminant is non-negative where the ray meets it.
-    """
-    cz = center[2] - radius / (1.0 + k)
-    ox, oy, oz = origins[:, 0] - center[0], origins[:, 1] - center[1], origins[:, 2] - cz
-    dx, dy, dz = dirs[:, 0], dirs[:, 1], dirs[:, 2]
-    a = axx * dx * dx + ayy * dy * dy + 2.0 * axy * dx * dy + (1.0 + k) * dz * dz
-    b = 2.0 * (axx * ox * dx + ayy * oy * dy + axy * (ox * dy + oy * dx) + (1.0 + k) * oz * dz - radius * dz)
-    c = axx * ox * ox + ayy * oy * oy + 2.0 * axy * ox * oy + (1.0 + k) * oz * oz - 2.0 * radius * oz
-    return a, b, c, b * b - 4.0 * a * c
-
-
-def _intersect_ray_conic(
-    origins: np.ndarray,
-    dirs: np.ndarray,
-    center: np.ndarray,
-    radius: float,
-    k: float,
-    axx: float = 1.0,
-    ayy: float = 1.0,
-    axy: float = 0.0,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Nearest non-negative-t hit of each ray with the conic: the first surface crossing. Returns (points, valid)."""
-    d = _unit(dirs)
-    a, b, _c, disc = _conic_quadratic(origins, d, center, radius, k, axx, ayy, axy)
-    ok = disc >= 0.0
-    sq = np.sqrt(np.where(ok, disc, 0.0))
-    t1 = (-b - sq) / (2.0 * a)
-    t2 = (-b + sq) / (2.0 * a)
-    tlo = np.minimum(t1, t2)
-    thi = np.maximum(t1, t2)
-    t = np.where(tlo >= 0.0, tlo, thi)  # smaller root if it is ahead of the origin, else the far one
-    valid = ok & (thi >= 0.0)
-    return origins + t[:, None] * d, valid
-
-
-def _point_on_conic(
-    center: np.ndarray,
-    dirs: np.ndarray,
-    radius: float,
-    k: float,
-    axx: float = 1.0,
-    ayy: float = 1.0,
-    axy: float = 0.0,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Conic surface point reached from ``center`` along each direction in ``dirs``. Returns (points, valid).
-
-    A ray from the conic centre crosses the surface twice; the point on the +dirs side is the larger root.
-    """
-    d = _unit(dirs)
-    origins = np.broadcast_to(center, d.shape)
-    a, b, _c, disc = _conic_quadratic(origins, d, center, radius, k, axx, ayy, axy)
-    ok = disc >= 0.0
-    sq = np.sqrt(np.where(ok, disc, 0.0))
-    t1 = (-b + sq) / (2.0 * a)
-    t2 = (-b - sq) / (2.0 * a)
-    big, small = np.maximum(t1, t2), np.minimum(t1, t2)
-    use_big = np.abs(big) > _EPS_T  # discard the trivial root at the centre itself
-    t = np.where(use_big, big, small)
-    valid = ok & (use_big | (np.abs(small) > _EPS_T))
-    return center + t[:, None] * d, valid
-
-
-def _conic_normal(
-    points: np.ndarray,
-    center: np.ndarray,
-    radius: float,
-    k: float,
-    axx: float = 1.0,
-    ayy: float = 1.0,
-    axy: float = 0.0,
-) -> np.ndarray:
-    """Outward unit normals at ``(N, 3)`` conic-surface points.
-
-    The normal is the gradient of the conic's implicit function
-    ``f = axx x^2 + ayy y^2 + 2 axy x y + (1 + k) z^2 - 2 R z``, i.e.
-    ``(2 (axx x + axy y), 2 (ayy y + axy x), 2 (1 + k) z - 2 R)`` in surface-local coordinates. At the apex the
-    gradient vanishes, so a degenerate normal falls back to the axis direction +z.
-    """
-    cz = center[2] - radius / (1.0 + k)
-    ox, oy = points[:, 0] - center[0], points[:, 1] - center[1]
-    nx = 2.0 * (axx * ox + axy * oy)
-    ny = 2.0 * (ayy * oy + axy * ox)
-    nz = 2.0 * (1.0 + k) * (points[:, 2] - cz) - 2.0 * radius
-    normal = np.stack([nx, ny, nz], axis=-1)
-    mag = np.linalg.norm(normal, axis=-1, keepdims=True)
-    degenerate = mag[:, 0] < 1e-15
-    normal /= np.where(mag > 0.0, mag, 1.0)
-    normal[degenerate] = np.array([0.0, 0.0, 1.0])  # apex fallback
-    return normal
-
-
-def _intersect_ray_sphere(
-    origins: np.ndarray, dirs: np.ndarray, center: np.ndarray, radius: float
-) -> tuple[np.ndarray, np.ndarray]:
-    """Nearest non-negative-t hit of each ray with the sphere. Returns (points, valid)."""
-    d = _unit(dirs)
-    oc = origins - center
-    b = 2.0 * np.einsum("ij,ij->i", oc, d)
-    c = np.einsum("ij,ij->i", oc, oc) - radius * radius
-    disc = b * b - 4.0 * c  # a == 1 for a unit direction
-    ok = disc >= 0.0
-    sq = np.sqrt(np.where(ok, disc, 0.0))
-    t1 = (-b - sq) / 2.0
-    t2 = (-b + sq) / 2.0
-    tlo, thi = np.minimum(t1, t2), np.maximum(t1, t2)
-    t = np.where(tlo >= 0.0, tlo, thi)
-    valid = ok & (thi >= 0.0)
-    return origins + t[:, None] * d, valid
-
-
-def _sphere_normal(points: np.ndarray, center: np.ndarray) -> np.ndarray:
-    """Outward unit normals at ``(N, 3)`` sphere-surface points: the radius direction from the centre."""
-    return _unit(points - center)
 
 
 def _refract_direction(
@@ -200,7 +56,7 @@ def _refract_direction(
     cos_t_sq = 1.0 - eta * eta * (1.0 - cos_i * cos_i)
     valid = cos_t_sq >= 0.0  # else total internal reflection
     refracted = eta * incident + (eta * cos_i - np.sqrt(np.where(valid, cos_t_sq, 0.0)))[:, None] * n
-    return _unit(refracted), valid
+    return unit_rows(refracted), valid
 
 
 # ---------------------------------------------------------------------------
@@ -209,27 +65,23 @@ def _refract_direction(
 
 
 def _trace_stack(
-    launch: np.ndarray, objects: np.ndarray, stack: _SurfaceStack, n_start: float, conic: bool
+    launch: np.ndarray, objects: np.ndarray, stack: _SurfaceStack, n_start: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Trace ``(N, 3)`` launch directions from ``objects`` out through a stack of refracting surfaces.
 
-    ``stack`` is a list of ``(surface_params, n_after)`` pairs ordered from the object side outward, and
+    ``stack`` is a list of ``(surface, n_after)`` pairs ordered from the object side outward, and
     ``n_start`` is the refractive index of the medium the objects sit in. Each surface refracts the ray
     from the current medium into ``n_after``. A two-surface cornea is ``[(posterior, n_cornea), (anterior,
     n_air)]``; adding a tear film is just one more entry. Returns (final exit points, exit directions,
-    valid); ``conic`` selects conic vs spherical primitives.
+    valid).
     """
-    direction = _unit(launch)
+    direction = unit_rows(launch)
     point = objects
     n_from = n_start
     valid = np.ones(objects.shape[0], dtype=bool)
     for surface, n_to in stack:
-        if conic:
-            hit, ok_hit = _intersect_ray_conic(point, direction, *surface)
-            normal = _conic_normal(hit, *surface)
-        else:
-            hit, ok_hit = _intersect_ray_sphere(point, direction, surface[0], surface[1])
-            normal = _sphere_normal(hit, surface[0])
+        hit, ok_hit = surface.intersect(point, direction)
+        normal = surface.normal(hit)
         direction, ok_refraction = _refract_direction(direction, normal, n_from, n_to)
         point, n_from, valid = hit, n_to, valid & ok_hit & ok_refraction
     return point, direction, valid
@@ -240,7 +92,6 @@ def _solve_launch(
     objects: np.ndarray,
     stack: _SurfaceStack,
     n_start: float,
-    conic: bool,
     iters: int = 40,
     tol: float = 1e-9,
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -252,25 +103,25 @@ def _solve_launch(
     the camera to zero. Returns (exit points on the last surface, valid); unconverged rows hold NaN.
     """
     n = objects.shape[0]
-    base = _unit(camera[None, :] - objects)
+    base = unit_rows(camera[None, :] - objects)
     up = np.broadcast_to(np.array([0.0, 0.0, 1.0]), base.shape)
     perp_a = _cross(base, up)
     deg = np.linalg.norm(perp_a, axis=-1) < 1e-9  # base parallel to +z: pick another reference axis
     if deg.any():
         perp_a[deg] = _cross(base[deg], np.array([0.0, 1.0, 0.0]))
-    perp_a = _unit(perp_a)
+    perp_a = unit_rows(perp_a)
     perp_b = _cross(base, perp_a)
 
     def trace(offset: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         launch = base + offset[:, 0:1] * perp_a + offset[:, 1:2] * perp_b
-        return _trace_stack(launch, objects, stack, n_start, conic)
+        return _trace_stack(launch, objects, stack, n_start)
 
     def residual(offset: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         # Two components of the exit ray's closest-approach miss to the camera, in a frame fixed to the ray.
         ep, edir, ok = trace(offset)
         rel = camera[None, :] - ep
         miss = rel - np.einsum("ij,ij->i", rel, edir)[:, None] * edir
-        across = _unit(_cross(edir, perp_a))
+        across = unit_rows(_cross(edir, perp_a))
         r = np.stack([np.einsum("ij,ij->i", miss, across), np.einsum("ij,ij->i", miss, _cross(edir, across))], -1)
         r = np.where(ok[:, None], r, 1e3)  # a ray that fails to get through is pushed far from the root
         return r, ok
@@ -309,19 +160,18 @@ def _solve_launch(
 
 
 def find_refraction_stack_batch(
-    camera: np.ndarray, objects: np.ndarray, stack: _SurfaceStack, n_start: float, conic: bool = True
+    camera: np.ndarray, objects: np.ndarray, stack: _SurfaceStack, n_start: float
 ) -> tuple[np.ndarray, np.ndarray]:
     """Exit points on the outermost surface of a stack of refracting surfaces, for ``(N, 3)`` object points.
 
     ``stack`` lists the surfaces from the object side outward, each with the refractive index of the medium in
-    front of it; ``n_start`` is the index of the medium the objects lie in. A conic surface is ``(center, radius,
-    conic constant)``, with the lateral coefficients ``axx, ayy, axy`` appended for a toric surface.
+    front of it; ``n_start`` is the index of the medium the objects lie in.
     """
-    return _solve_launch(camera, objects, stack, n_start, conic)
+    return _solve_launch(camera, objects, stack, n_start)
 
 
 def refract_rays_inward(
-    origins: np.ndarray, directions: np.ndarray, stack: _SurfaceStack, n_start: float, conic: bool = True
+    origins: np.ndarray, directions: np.ndarray, stack: _SurfaceStack, n_start: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Trace ``(N, 3)`` rays that arrive from outside inward through a stack of refracting surfaces.
 
@@ -333,23 +183,7 @@ def refract_rays_inward(
     # The medium behind each surface is the one in front of the next surface inward, and n_start for the innermost.
     n_behind = [n_start, *(n_in_front for _surface, n_in_front in stack[:-1])]
     inward = list(zip(reversed(surfaces), reversed(n_behind), strict=True))
-    return _trace_stack(directions, origins, inward, stack[-1][1], conic)
-
-
-def find_refraction_dual_sphere_batch(
-    camera: np.ndarray,
-    objects: np.ndarray,
-    ant_center: np.ndarray,
-    ant_radius: float,
-    post_center: np.ndarray,
-    post_radius: float,
-    n_outside: float,
-    n_cornea: float,
-    n_aqueous: float,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Anterior exit points of the two-surface spherical refraction for ``(N, 3)`` object points."""
-    stack = [((post_center, post_radius), n_cornea), ((ant_center, ant_radius), n_outside)]
-    return _solve_launch(camera, objects, stack, n_aqueous, conic=False)
+    return _trace_stack(directions, origins, inward, stack[-1][1])
 
 
 # ---------------------------------------------------------------------------
@@ -361,24 +195,20 @@ def _snell_residual_conic(
     direction: np.ndarray,
     camera: np.ndarray,
     objects: np.ndarray,
-    center: np.ndarray,
-    radius: float,
-    k: float,
+    surface: ConicSurface,
     n_out: float,
     n_conic: float,
-    lateral: tuple[float, float, float],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Snell residual ``n_out sin θ_cam - n_conic sin θ_obj`` for candidate refraction directions.
 
     Each direction points from the conic centre to a trial surface point; the residual is zero when the
     incidence and transmission angles at that point satisfy Snell's law for the object-to-camera path.
     Also returns the surface point, normal, and the two ray directions for the caller's Newton step.
-    ``lateral`` holds the lateral coefficients ``(axx, ayy, axy)`` of the surface.
     """
-    point, ok = _point_on_conic(center, direction, radius, k, *lateral)
-    normal = _conic_normal(point, center, radius, k, *lateral)
-    d_obj = _unit(point - objects)
-    d_cam = _unit(camera[None, :] - point)
+    point, ok = surface.point_along(direction)
+    normal = surface.normal(point)
+    d_obj = unit_rows(point - objects)
+    d_cam = unit_rows(camera[None, :] - point)
     cos_cam = np.einsum("ij,ij->i", normal, d_cam)
     cos_obj = -np.einsum("ij,ij->i", normal, d_obj)
     sin_cam = np.sqrt(np.maximum(0.0, 1.0 - cos_cam * cos_cam))
@@ -389,14 +219,9 @@ def _snell_residual_conic(
 def find_refraction_conic_batch(
     camera: np.ndarray,
     objects: np.ndarray,
-    center: np.ndarray,
-    radius: float,
-    k: float,
+    surface: ConicSurface,
     n_outside: float,
     n_conic: float,
-    axx: float = 1.0,
-    ayy: float = 1.0,
-    axy: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Refraction points on a single conic surface for ``(N, 3)`` object points.
 
@@ -406,27 +231,18 @@ def find_refraction_conic_batch(
     spherical approximation). Stage 2 handles the asphere: when ``k != 0`` the refraction point leaves the
     camera-centre-object plane slightly, so a 2D Newton in ``(alpha, beta)`` adds an out-of-plane offset
     ``beta`` along ``perp``, driving both the Snell residual and the coplanarity residual
-    ``normal . (d_obj x d_cam)`` to zero. ``axx``/``ayy``/``axy`` make the surface toric (astigmatic); the
-    defaults keep it rotationally symmetric.
+    ``normal . (d_obj x d_cam)`` to zero. The surface can be toric.
     """
-    lateral = (axx, ayy, axy)
-    to_cam = _unit((camera - center)[None, :].repeat(objects.shape[0], 0))
-    to_obj = _unit(objects - center)
+    center = surface.center
+    to_cam = unit_rows((camera - center)[None, :].repeat(objects.shape[0], 0))
+    to_obj = unit_rows(objects - center)
 
     def direction(alpha: np.ndarray, beta: np.ndarray, perp: np.ndarray | float) -> np.ndarray:
         return to_cam * alpha[:, None] + to_obj * (1.0 - alpha)[:, None] + perp * beta[:, None]
 
     def snell(alpha: np.ndarray) -> np.ndarray:
         return _snell_residual_conic(
-            direction(alpha, np.zeros_like(alpha), 0.0),
-            camera,
-            objects,
-            center,
-            radius,
-            k,
-            n_outside,
-            n_conic,
-            lateral,
+            direction(alpha, np.zeros_like(alpha), 0.0), camera, objects, surface, n_outside, n_conic
         )[0]
 
     # Stage 1: in-plane Snell root in alpha in [0, 1] by vectorised bisection.
@@ -450,12 +266,12 @@ def find_refraction_conic_batch(
     if bad.any():
         arb = np.where((np.abs(to_cam[:, 0]) < 0.9)[:, None], np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0]))
         perp[bad] = _cross(to_cam[bad], arb[bad])
-    perp = _unit(perp)
+    perp = unit_rows(perp)
     beta = np.zeros(objects.shape[0])
 
     def residual2(alpha: np.ndarray, beta: np.ndarray) -> np.ndarray:
         snell_r, _p, normal, d_obj, d_cam, _ok = _snell_residual_conic(
-            direction(alpha, beta, perp), camera, objects, center, radius, k, n_outside, n_conic, lateral
+            direction(alpha, beta, perp), camera, objects, surface, n_outside, n_conic
         )
         coplanar = np.einsum("ij,ij->i", normal, _cross(d_obj, d_cam))
         return np.stack([snell_r, coplanar], -1)
@@ -473,13 +289,13 @@ def find_refraction_conic_batch(
         alpha += d_alpha
         beta += d_beta
 
-    point, ok = _point_on_conic(center, direction(alpha, beta, perp), radius, k, *lateral)
+    point, ok = surface.point_along(direction(alpha, beta, perp))
     valid = ok & (np.max(np.abs(residual2(alpha, beta)), axis=-1) < 1e-6)
     return np.where(valid[:, None], point, np.nan), valid
 
 
 def find_refraction_sphere_batch(
-    camera: np.ndarray, objects: np.ndarray, center: np.ndarray, radius: float, n_outside: float, n_sphere: float
+    camera: np.ndarray, objects: np.ndarray, sphere: SphereSurface, n_outside: float, n_sphere: float
 ) -> tuple[np.ndarray, np.ndarray]:
     """Refraction points on a single sphere surface for ``(N, 3)`` object points.
 
@@ -488,14 +304,15 @@ def find_refraction_sphere_batch(
     directions, and the Snell residual is monotonic and sign-changing in alpha, so a bracketed bisection
     finds the unique root.
     """
-    to_cam = _unit((camera - center)[None, :].repeat(objects.shape[0], 0))
-    to_obj = _unit(objects - center)
+    center, radius = sphere.center, sphere.radius
+    to_cam = unit_rows((camera - center)[None, :].repeat(objects.shape[0], 0))
+    to_obj = unit_rows(objects - center)
 
     def snell(a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        normal = _unit(to_cam * a[:, None] + to_obj * (1.0 - a)[:, None])
+        normal = unit_rows(to_cam * a[:, None] + to_obj * (1.0 - a)[:, None])
         surface = center + radius * normal
-        c2s = _unit(camera[None, :] - surface)
-        s2o = _unit(surface - objects)
+        c2s = unit_rows(camera[None, :] - surface)
+        s2o = unit_rows(surface - objects)
         cos_c = np.einsum("ij,ij->i", normal, c2s)
         cos_o = np.einsum("ij,ij->i", normal, s2o)
         sin_c = np.sqrt(np.maximum(0.0, 1.0 - cos_c * cos_c))
