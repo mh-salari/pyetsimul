@@ -132,7 +132,7 @@ def test_conic_with_k_0_refracts_and_reflects_as_a_sphere(step: type[Refraction 
 
     origin, direction = [-1.0, 0.5, -2.0], [0.2, -0.1, 1.0]
     on_sphere = trace_one(origin, direction, path_on(SphereSurface(np.zeros(3), 1.0)))
-    on_conic = trace_one(origin, direction, path_on(ConicSurface(np.zeros(3), 1.0, 0.0)))
+    on_conic = trace_one(origin, direction, path_on(ConicSurface(np.array([0.0, 0.0, -1.0]), 1.0, 0.0)))
     assert on_sphere[2]
     assert on_conic[2]
     npt.assert_allclose(on_conic[0], on_sphere[0], rtol=1e-12, atol=1e-14)
@@ -153,7 +153,7 @@ def test_ray_through_a_ball_and_back_off_a_mirror() -> None:
 @pytest.mark.parametrize("step", [Refraction, Reflection], ids=["refraction", "reflection"])
 def test_path_through_a_turned_surface_equals_turning_the_rays_by_hand(step: type[Refraction | Reflection]) -> None:
     """Rays followed through a turned and shifted conic are the rays followed in its own frame, turned back."""
-    conic = ConicSurface(np.array([0.0, 0.0, 7.8]), 7.8, -0.25)
+    conic = ConicSurface(np.array([0.0, 0.0, 7.8 - 7.8 / 0.75]), 7.8, -0.25)
     angle = np.radians(9.0)
     rotation = np.array([[np.cos(angle), 0.0, np.sin(angle)], [0.0, 1.0, 0.0], [-np.sin(angle), 0.0, np.cos(angle)]])
     translation = np.array([0.3, -0.2, 1.5])

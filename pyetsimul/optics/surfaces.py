@@ -2,7 +2,7 @@
 
 import math
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -11,6 +11,7 @@ Triple = tuple[float, float, float]
 
 _MIN_RAY_PARAMETER = 1e-12  # a crossing nearer to the start of a ray than this distance is the start itself
 _MIN_GRADIENT_LENGTH = 1e-15  # a gradient shorter than this is zero and gives no normal
+_MIN_QUADRATIC_COEFFICIENT = 1e-14  # below this size the t^2 term of a ray's equation is 0 and the equation is linear
 _ROTATION_TOLERANCE = 1e-9  # a matrix is a rotation when it times its transpose is this close to the identity
 
 
@@ -70,6 +71,10 @@ class Surface(ABC):
 
         Returns None where the direction does not meet the surface.
         """
+
+    @abstractmethod
+    def shifted(self, offset: np.ndarray) -> "Surface":
+        """The same surface, moved by an offset of 3 numbers in mm."""
 
 
 # ---------------------------------------------------------------------------
@@ -149,6 +154,10 @@ class SphereSurface(Surface):
             cz + self.radius * (dz / length),
         )
 
+    def shifted(self, offset: np.ndarray) -> "SphereSurface":
+        """The same sphere, moved by an offset of 3 numbers in mm."""
+        return replace(self, center=self.center + np.asarray(offset, dtype=float))
+
 
 # ---------------------------------------------------------------------------
 # Conic
@@ -157,62 +166,64 @@ class SphereSurface(Surface):
 
 @dataclass(frozen=True, eq=False)
 class ConicSurface(Surface):
-    """A conic surface about an axis along z, with its apex on the -z side of its center.
+    """A conic surface about an axis along z.
 
     With x, y and z measured from the apex, the surface is
-    ``axx x^2 + ayy y^2 + 2 axy x y + (1 + k) z^2 - 2 R z = 0``. The apex lies ``R / (1 + k)`` in front of the
-    center. With ``axx = ayy = 1`` and ``axy = 0`` the surface is the same all round its axis. Other values make
-    it toric. Its two principal meridians then have the apex radii ``R / axx`` and ``R / ayy``, and ``axy`` turns
-    them about the axis.
+    ``axx x^2 + ayy y^2 + 2 axy x y + (1 + k) z^2 - 2 R z = 0``. With a positive R the surface curves from its
+    apex toward +z, and with a negative R toward -z. With ``axx = ayy = 1`` and ``axy = 0`` the surface is the
+    same all round its axis. Other values make it toric. Its two principal meridians then have the apex radii
+    ``R / axx`` and ``R / ayy``, and ``axy`` turns them about the axis.
+
+    For k above -1 the surface is an ellipsoid, for k of -1 a paraboloid and for k below -1 a hyperboloid. The
+    equation of a hyperboloid has a second branch on the other side of the apex. Only the branch through the apex
+    is the surface. An ellipsoid is closed, so a ray that comes from behind meets its far half first.
 
     Attributes:
-        center: The center of the conic, as an array of 3 numbers in mm.
+        apex: The apex of the conic, as an array of 3 numbers in mm.
         radius: The radius of curvature R at the apex, in mm.
         conic_constant: The conic constant k. It is 0 for a sphere, negative for a surface that flattens away
             from the apex, and positive for one that steepens.
         axx: Coefficient of x^2.
         ayy: Coefficient of y^2.
         axy: Coefficient of x y.
+        center: The point that ``point_along`` takes its directions from. For k above -1 it is the center of the
+            ellipsoid, ``R / (1 + k)`` from the apex. A paraboloid and a hyperboloid have no such center, and for
+            them it is the center of curvature at the apex, R from the apex.
+
+    Raises:
+        ValueError: If the radius is 0 or not finite.
 
     """
 
-    center: np.ndarray
+    apex: np.ndarray
     radius: float
     conic_constant: float
     axx: float = 1.0
     ayy: float = 1.0
     axy: float = 0.0
-    _center_xyz: Triple = field(init=False, repr=False)
+    center: np.ndarray = field(init=False)
+    _apex_xyz: Triple = field(init=False, repr=False)
+    # Distance from the apex to ``center`` along z, with the sign of the radius.
+    _center_depth: float = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        """Store the center as an array of floats, and as plain numbers for the methods for a single ray."""
-        object.__setattr__(self, "center", np.asarray(self.center, dtype=float))
-        object.__setattr__(self, "_center_xyz", tuple(float(value) for value in self.center))
-
-    def _apex_z(self) -> float:
-        """The z coordinate of the apex."""
-        return self.center[2] - self.radius / (1.0 + self.conic_constant)
-
-    def _quadratic(self, origins: np.ndarray, directions: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Coefficients a and b and the discriminant of ``a t^2 + b t + c = 0`` for each ray.
-
-        A point ``origin + t direction`` lies on the surface where t solves this equation. The discriminant is
-        negative for a ray that misses the surface.
-        """
-        return self._coefficients(
-            origins[:, 0] - self.center[0],
-            origins[:, 1] - self.center[1],
-            origins[:, 2] - self._apex_z(),
-            directions[:, 0],
-            directions[:, 1],
-            directions[:, 2],
-        )
+        """Check the radius, and store the apex as an array and as plain numbers, and the center."""
+        if not (math.isfinite(self.radius) and abs(self.radius) > 0.0):
+            raise ValueError(f"radius must be a finite number other than 0, got {self.radius}.")
+        apex = np.asarray(self.apex, dtype=float)
+        one_plus_k = 1.0 + self.conic_constant
+        center_depth = self.radius / one_plus_k if one_plus_k > 0.0 else self.radius
+        object.__setattr__(self, "apex", apex)
+        object.__setattr__(self, "_apex_xyz", tuple(float(value) for value in apex))
+        object.__setattr__(self, "_center_depth", center_depth)
+        object.__setattr__(self, "center", apex + np.array([0.0, 0.0, center_depth]))
 
     def _coefficients(self, ox, oy, oz, dx, dy, dz):  # noqa: ANN001, ANN202
-        """Coefficients a and b and the discriminant of ``a t^2 + b t + c = 0`` for a ray.
+        """Coefficients a, b and c of ``a t^2 + b t + c = 0`` for a ray.
 
-        ``(ox, oy, oz)`` is the origin of the ray measured from the apex, and ``(dx, dy, dz)`` is its direction.
-        Each argument is a number, or an array with one value for each ray.
+        A point ``origin + t direction`` lies on the surface where t solves this equation. ``(ox, oy, oz)`` is
+        the origin of the ray measured from the apex, and ``(dx, dy, dz)`` is its direction. Each argument is a
+        number, or an array with one value for each ray.
         """
         k = self.conic_constant
         a = self.axx * dx * dx + self.ayy * dy * dy + 2.0 * self.axy * dx * dy + (1.0 + k) * dz * dz
@@ -230,7 +241,7 @@ class ConicSurface(Surface):
             + (1.0 + k) * oz * oz
             - 2.0 * self.radius * oz
         )
-        return a, b, b * b - 4.0 * a * c
+        return a, b, c
 
     def _gradient(self, ox, oy, oz):  # noqa: ANN001, ANN202
         """The three components of the gradient of the left side of the surface equation at a point.
@@ -244,20 +255,59 @@ class ConicSurface(Surface):
             2.0 * (1.0 + self.conic_constant) * oz - 2.0 * self.radius,
         )
 
+    def _on_apex_branch(self, z):  # noqa: ANN001, ANN202
+        """Whether a point of the equation lies on the branch through the apex. ``z`` is measured from the apex.
+
+        The two branches of a hyperboloid lie on either side of the plane ``z = R / (1 + k)``. An ellipsoid and
+        a paraboloid have one branch. ``z`` is a number, or an array with one value for each point.
+        """
+        one_plus_k = 1.0 + self.conic_constant
+        if one_plus_k >= 0.0:
+            return np.ones(np.shape(z), dtype=bool)
+        return (z - self.radius / one_plus_k) * self.radius > 0.0
+
+    @staticmethod
+    def _ray_parameters(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The nearer and the farther solution of ``a t^2 + b t + c = 0`` for each ray, and whether it has one.
+
+        Where ``a`` is 0 the equation has the one solution ``-c / b``, which is then both the nearer and the
+        farther one. A ray along the axis of a paraboloid is such a ray.
+        """
+        discriminant = b * b - 4.0 * a * c
+        is_linear = np.abs(a) < _MIN_QUADRATIC_COEFFICIENT
+        has_solution = np.where(is_linear, np.abs(b) > 0.0, discriminant >= 0.0)
+        root = np.sqrt(np.where(discriminant >= 0.0, discriminant, 0.0))
+        two_a = np.where(is_linear, 1.0, 2.0 * a)
+        linear = -c / np.where(np.abs(b) > 0.0, b, 1.0)
+        t1 = np.where(is_linear, linear, (-b - root) / two_a)
+        t2 = np.where(is_linear, linear, (-b + root) / two_a)
+        return np.minimum(t1, t2), np.maximum(t1, t2), has_solution
+
+    def _first_crossing(
+        self, oz: np.ndarray, dz: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray, min_t: float
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """The parameter t of the first crossing of each ray with the branch through the apex.
+
+        A crossing counts when its t is at least ``min_t``. Returns t, and an array that is True for the rays
+        that have such a crossing.
+        """
+        nearer, farther, has_solution = self._ray_parameters(a, b, c)
+        nearer_counts = has_solution & (nearer >= min_t) & self._on_apex_branch(oz + nearer * dz)
+        farther_counts = has_solution & (farther >= min_t) & self._on_apex_branch(oz + farther * dz)
+        return np.where(nearer_counts, nearer, farther), nearer_counts | farther_counts
+
     def intersect(self, origins: np.ndarray, directions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Find where each ray first meets the conic, at or in front of its origin.
 
         Returns the points, and an array that is True for the rays that meet the conic.
         """
         d = unit_rows(directions)
-        a, b, discriminant = self._quadratic(origins, d)
-        meets = discriminant >= 0.0
-        root = np.sqrt(np.where(meets, discriminant, 0.0))
-        t1 = (-b - root) / (2.0 * a)
-        t2 = (-b + root) / (2.0 * a)
-        nearer, farther = np.minimum(t1, t2), np.maximum(t1, t2)
-        t = np.where(nearer >= 0.0, nearer, farther)
-        return origins + t[:, None] * d, meets & (farther >= 0.0)
+        oz = origins[:, 2] - self.apex[2]
+        a, b, c = self._coefficients(
+            origins[:, 0] - self.apex[0], origins[:, 1] - self.apex[1], oz, d[:, 0], d[:, 1], d[:, 2]
+        )
+        t, meets = self._first_crossing(oz, d[:, 2], a, b, c, 0.0)
+        return origins + t[:, None] * d, meets
 
     def normal(self, points: np.ndarray) -> np.ndarray:
         """Unit normals of the conic at the given points, pointing away from its center.
@@ -265,15 +315,13 @@ class ConicSurface(Surface):
         The normal is the gradient of the left side of the surface equation.
         """
         gradient = np.stack(
-            self._gradient(
-                points[:, 0] - self.center[0], points[:, 1] - self.center[1], points[:, 2] - self._apex_z()
-            ),
+            self._gradient(points[:, 0] - self.apex[0], points[:, 1] - self.apex[1], points[:, 2] - self.apex[2]),
             axis=-1,
         )
         length = np.linalg.norm(gradient, axis=-1, keepdims=True)
         normal = gradient / np.where(length > 0.0, length, 1.0)
-        # The gradient is zero only at the center of the conic, which is not on the surface. A point there gets
-        # the direction of the axis.
+        # The gradient is zero only at the center of an ellipsoid, which is not on the surface. A point there
+        # gets the direction of the axis.
         normal[length[:, 0] < _MIN_GRADIENT_LENGTH] = np.array([0.0, 0.0, 1.0])
         return normal
 
@@ -283,24 +331,15 @@ class ConicSurface(Surface):
         Returns the points, and an array that is True where the direction meets the conic.
         """
         d = unit_rows(directions)
-        origins = np.broadcast_to(self.center, d.shape)
-        a, b, discriminant = self._quadratic(origins, d)
-        meets = discriminant >= 0.0
-        root = np.sqrt(np.where(meets, discriminant, 0.0))
-        t1 = (-b + root) / (2.0 * a)
-        t2 = (-b - root) / (2.0 * a)
-        # A line through the center crosses the surface on both sides. The crossing in the given direction has
-        # the larger t.
-        larger, smaller = np.maximum(t1, t2), np.minimum(t1, t2)
-        use_larger = np.abs(larger) > _MIN_RAY_PARAMETER
-        t = np.where(use_larger, larger, smaller)
-        return self.center + t[:, None] * d, meets & (use_larger | (np.abs(smaller) > _MIN_RAY_PARAMETER))
+        oz = np.full(d.shape[0], self._center_depth)
+        a, b, c = self._coefficients(0.0, 0.0, oz, d[:, 0], d[:, 1], d[:, 2])
+        t, meets = self._first_crossing(oz, d[:, 2], a, b, c, _MIN_RAY_PARAMETER)
+        return self.center + t[:, None] * d, meets
 
     def normal_one(self, point: Triple) -> Triple:
         """Unit normal of the conic at one point, pointing away from its center."""
-        cx, cy, cz = self._center_xyz
-        apex_z = cz - self.radius / (1.0 + self.conic_constant)
-        nx, ny, nz = self._gradient(point[0] - cx, point[1] - cy, point[2] - apex_z)
+        ax, ay, az = self._apex_xyz
+        nx, ny, nz = self._gradient(point[0] - ax, point[1] - ay, point[2] - az)
         length = math.sqrt(nx * nx + ny * ny + nz * nz)
         if length < _MIN_GRADIENT_LENGTH:
             return 0.0, 0.0, 1.0
@@ -316,21 +355,27 @@ class ConicSurface(Surface):
         if not length > 0.0:
             return None
         dx, dy, dz = dx / length, dy / length, dz / length
-        cx, cy, cz = self._center_xyz
-        a, b, discriminant = self._coefficients(0.0, 0.0, self.radius / (1.0 + self.conic_constant), dx, dy, dz)
-        if discriminant < 0.0:
-            return None
-        root = math.sqrt(discriminant)
-        t1 = (-b + root) / (2.0 * a)
-        t2 = (-b - root) / (2.0 * a)
-        larger, smaller = max(t1, t2), min(t1, t2)
-        if abs(larger) > _MIN_RAY_PARAMETER:
-            t = larger
-        elif abs(smaller) > _MIN_RAY_PARAMETER:
-            t = smaller
+        oz = self._center_depth
+        a, b, c = self._coefficients(0.0, 0.0, oz, dx, dy, dz)
+        if abs(a) < _MIN_QUADRATIC_COEFFICIENT:
+            if not abs(b) > 0.0:
+                return None
+            solutions = (-c / b,)
         else:
-            return None
-        return cx + t * dx, cy + t * dy, cz + t * dz
+            discriminant = b * b - 4.0 * a * c
+            if discriminant < 0.0:
+                return None
+            root = math.sqrt(discriminant)
+            solutions = tuple(sorted(((-b - root) / (2.0 * a), (-b + root) / (2.0 * a))))
+        ax, ay, az = self._apex_xyz
+        for t in solutions:
+            if t >= _MIN_RAY_PARAMETER and self._on_apex_branch(oz + t * dz):
+                return ax + t * dx, ay + t * dy, az + oz + t * dz
+        return None
+
+    def shifted(self, offset: np.ndarray) -> "ConicSurface":
+        """The same conic, moved by an offset of 3 numbers in mm."""
+        return replace(self, apex=self.apex + np.asarray(offset, dtype=float))
 
 
 # ---------------------------------------------------------------------------
@@ -436,3 +481,7 @@ class PlacedSurface(Surface):
         x, y, z = self._turn_out_of_own_frame(own_point)
         tx, ty, tz = self._translation_xyz
         return x + tx, y + ty, z + tz
+
+    def shifted(self, offset: np.ndarray) -> "PlacedSurface":
+        """The same placed surface, moved by an offset of 3 numbers in mm in the frame of the rays."""
+        return replace(self, translation=self.translation + np.asarray(offset, dtype=float))

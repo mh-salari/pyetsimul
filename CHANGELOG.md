@@ -316,6 +316,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `PlacedSurface(surface, rotation, translation)` from `pyetsimul.optics.surfaces` turns and shifts any surface. Rays
   are followed through it like through any other surface.
 
+- **Changed: a conic surface is built from its apex, and can be a paraboloid or a hyperboloid.**
+  Before, `ConicSurface(center, radius, k)` took the center of the conic. A surface with k of -1 has no center, and
+  for k below -1 a ray could meet a mirror branch of the equation in front of the surface. Now
+  `ConicSurface(apex, radius, k)` takes the apex, and a ray meets only the branch through the apex. A negative
+  radius gives a surface that curves the other way. Every surface also has `shifted(offset)`, which returns it moved
+  by an offset.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

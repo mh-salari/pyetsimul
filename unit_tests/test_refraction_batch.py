@@ -50,7 +50,7 @@ def test_single_conic_on_surface_and_snell() -> None:
     c = ConicCornea()
     c.place_in_eye(24.75)
     center, radius, k = _xyz(c.center), c.anterior_radius, c.anterior_k
-    surface = ConicSurface(center, radius, k)
+    surface = ConicSurface(_xyz(c.apex_position), radius, k)
     objs = _objects()
     pts, valid = rb.find_refraction_surface_batch(CAMERA, objs, surface, N_AIR, N_CORNEA)
     assert valid.sum() >= 35
@@ -81,8 +81,9 @@ def _dual_forward_inverse(conic: bool) -> None:
     if conic:
         c = ConicCornea()
         c.place_in_eye(24.75)
-        ant = ConicSurface(_xyz(c.center), c.anterior_radius, c.anterior_k)
-        post = ConicSurface(_xyz(c.posterior_center), c.posterior_radius, c.posterior_k)
+        apex = _xyz(c.apex_position)
+        ant = ConicSurface(apex, c.anterior_radius, c.anterior_k)
+        post = ConicSurface(apex + np.array([0.0, 0.0, c.thickness]), c.posterior_radius, c.posterior_k)
     else:
         c = SphericalCornea()
         c.place_in_eye(24.75)
@@ -130,7 +131,7 @@ def test_sphere_and_conic_with_k_0_refract_at_the_same_points() -> None:
         CAMERA, objs, SphereSurface(center, radius), N_AIR, N_CORNEA
     )
     on_conic, found_conic = rb.find_refraction_surface_batch(
-        CAMERA, objs, ConicSurface(center, radius, 0.0), N_AIR, N_CORNEA
+        CAMERA, objs, ConicSurface(_xyz(c.apex_position), radius, 0.0), N_AIR, N_CORNEA
     )
     npt.assert_array_equal(found_sphere, found_conic)
     npt.assert_allclose(on_conic[found_conic], on_sphere[found_sphere], atol=1e-10)

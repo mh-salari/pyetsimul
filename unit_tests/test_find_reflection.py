@@ -13,10 +13,16 @@ CAMERA = Position3D(0, 50, -600)
 CORNEA_CENTER = np.array([0.0, 0.0, -10.0])
 RADIUS = 7.98
 
+
+def conic_about(center: np.ndarray, k: float, **toric: float) -> ConicSurface:
+    """An ellipsoid of the radius of the cornea about a center. Its apex lies R / (1 + k) in front of the center."""
+    return ConicSurface(center - np.array([0.0, 0.0, RADIUS / (1.0 + k)]), RADIUS, k, **toric)
+
+
 SURFACES = {
     "sphere": SphereSurface(CORNEA_CENTER, RADIUS),
-    "conic": ConicSurface(CORNEA_CENTER, RADIUS, -0.18),
-    "toric": ConicSurface(CORNEA_CENTER, RADIUS, -0.18, axx=1.01, ayy=0.99, axy=0.004),
+    "conic": conic_about(CORNEA_CENTER, -0.18),
+    "toric": conic_about(CORNEA_CENTER, -0.18, axx=1.01, ayy=0.99, axy=0.004),
 }
 
 
@@ -62,14 +68,14 @@ def test_glint_obeys_the_law_of_reflection(surface: Surface) -> None:
 def test_conic_with_k_0_gives_the_glint_of_a_sphere() -> None:
     """A conic with a conic constant of 0 has the same glint as a sphere of the same radius."""
     on_sphere = find_reflection(LIGHT, CAMERA, SURFACES["sphere"])
-    on_conic = find_reflection(LIGHT, CAMERA, ConicSurface(CORNEA_CENTER, RADIUS, 0.0))
+    on_conic = find_reflection(LIGHT, CAMERA, conic_about(CORNEA_CENTER, 0.0))
     on_sphere.assert_close(on_conic, rtol=1e-12, atol=1e-14)
 
 
 def test_prolate_and_oblate_conics_have_different_glints() -> None:
     """The glint moves when the conic constant changes sign."""
-    prolate = find_reflection(LIGHT, CAMERA, ConicSurface(CORNEA_CENTER, RADIUS, -0.18))
-    oblate = find_reflection(LIGHT, CAMERA, ConicSurface(CORNEA_CENTER, RADIUS, 0.18))
+    prolate = find_reflection(LIGHT, CAMERA, conic_about(CORNEA_CENTER, -0.18))
+    oblate = find_reflection(LIGHT, CAMERA, conic_about(CORNEA_CENTER, 0.18))
     assert not np.allclose(as_array(prolate), as_array(oblate), rtol=1e-10)
 
 

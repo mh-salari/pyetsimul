@@ -4,7 +4,7 @@ Defines abstract and concrete cornea models (spherical, conic, toric) for anatom
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import InitVar, dataclass, field, fields, replace
+from dataclasses import InitVar, dataclass, field, fields
 
 import numpy as np
 
@@ -347,8 +347,7 @@ class Cornea(ABC):
 
         It has the shape of the anterior surface and lies in front of it by the thickness of the tear film.
         """
-        anterior = self.anterior_surface()
-        return replace(anterior, center=anterior.center - np.array([0.0, 0.0, self.tear_film_thickness]))
+        return self.anterior_surface().shifted(np.array([0.0, 0.0, -self.tear_film_thickness]))
 
     def _outer_surface(self) -> Surface:
         """The outermost surface, which a light reflects off for the glint.
@@ -886,17 +885,17 @@ class ConicCornea(Cornea):
 
     def anterior_surface(self) -> ConicSurface:
         """The anterior conic, in the cornea's own frame. It is toric when the cornea is."""
+        apex = self.apex_position
         return ConicSurface(
-            np.array([self.center.x, self.center.y, self.center.z]),
-            self.anterior_radius,
-            self.anterior_k,
-            *self._anterior_lateral_coeffs(),
+            np.array([apex.x, apex.y, apex.z]), self.anterior_radius, self.anterior_k, *self._anterior_lateral_coeffs()
         )
 
     def posterior_surface(self) -> ConicSurface:
-        """The posterior conic, in the cornea's own frame."""
-        center = self.posterior_center
-        return ConicSurface(np.array([center.x, center.y, center.z]), self.posterior_radius, self.posterior_k)
+        """The posterior conic, in the cornea's own frame. Its apex lies the corneal thickness behind the anterior apex."""
+        apex = self.apex_position
+        return ConicSurface(
+            np.array([apex.x, apex.y, apex.z + self.thickness]), self.posterior_radius, self.posterior_k
+        )
 
 
 @dataclass
