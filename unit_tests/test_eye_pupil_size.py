@@ -6,10 +6,10 @@ from pyetsimul.core.eye import Eye
 from pyetsimul.types import Position3D
 
 
-def test_get_pupil_radii_default() -> None:
-    """Test get_pupil_radii returns correct default radii."""
+def test_pupil_radii_default() -> None:
+    """Test pupil_radii returns correct default radii."""
     e = Eye()
-    x_radius, y_radius = e.get_pupil_radii()
+    x_radius, y_radius = e.pupil_radii
 
     # Default pupil radius is 3mm for both axes
     expected_radius = 3
@@ -17,19 +17,19 @@ def test_get_pupil_radii_default() -> None:
     assert np.isclose(y_radius, expected_radius, rtol=1e-12)
 
 
-def test_set_get_pupil_radii() -> None:
-    """Test set_pupil_radii and get_pupil_radii work together correctly."""
+def test_pupil_radii_after_set_pupil_radii() -> None:
+    """Test set_pupil_radii and pupil_radii work together correctly."""
     e = Eye()
 
     # Test setting both radii
     e.set_pupil_radii(x_radius=3, y_radius=2)
-    x_radius, y_radius = e.get_pupil_radii()
+    x_radius, y_radius = e.pupil_radii
     assert np.isclose(x_radius, 3, rtol=1e-12)
     assert np.isclose(y_radius, 2, rtol=1e-12)
 
     # Test setting different radii
     e.set_pupil_radii(x_radius=4, y_radius=1)
-    x_radius, y_radius = e.get_pupil_radii()
+    x_radius, y_radius = e.pupil_radii
     assert np.isclose(x_radius, 4, rtol=1e-12)
     assert np.isclose(y_radius, 1, rtol=1e-12)
 
@@ -40,7 +40,7 @@ def test_set_pupil_diameter() -> None:
 
     # Test setting diameter
     e.set_pupil_diameter(diameter=6)  # 6mm diameter = 3mm radius
-    x_radius, y_radius = e.get_pupil_radii()
+    x_radius, y_radius = e.pupil_radii
     assert np.isclose(x_radius, 3, rtol=1e-12)
     assert np.isclose(y_radius, 3, rtol=1e-12)
 

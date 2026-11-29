@@ -67,7 +67,7 @@ def build_camera(scene: dict, eye: Eye) -> Camera:
 
 def apparent_pupil_rim(eye: Eye, camera: Camera) -> np.ndarray:
     """The pupil boundary refracted toward the camera, as lab-frame 3D points on the visible cornea."""
-    boundary = np.asarray(eye.get_pupil().boundary_points)[:3, :].T
+    boundary = eye.pupil_boundary_in_world[:3, :].T
     refracted, valid = eye.cornea.find_refraction_batch(
         camera.position, boundary, 1.0, eye.cornea.refractive_index, eye.trans, eye.model.n_aqueous_humor
     )

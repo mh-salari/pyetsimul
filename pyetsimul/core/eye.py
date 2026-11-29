@@ -11,7 +11,7 @@ import numpy as np
 from pyetsimul.log import info, table
 
 from ..geometry.listings_law import calculate_eye_rotation
-from ..types import Direction3D, Position3D, PupilData, RotationMatrix, TransformationMatrix, Vector3D
+from ..types import Direction3D, Position3D, RotationMatrix, TransformationMatrix, Vector3D
 from .cornea import ConicCornea, Cornea, SphericalCornea
 from .default_configs import EyeAnatomyDefaults
 from .eye_model import EyeModel, get_eye_model
@@ -224,7 +224,7 @@ class Eye:
 
         self.pupil = create_pupil(
             pupil_type=model.pupil_type,
-            pos_pupil=self.get_pupil_position(),
+            pos_pupil=self._pupil_position_on_axis(),
             x_pupil=Direction3D(scaled_pupil_radius, 0, 0),
             y_pupil=Direction3D(0, scaled_pupil_radius, 0),
             **pupil_kwargs,
@@ -286,7 +286,7 @@ class Eye:
         if self.decentration_config.enabled:
             self.decentration_config.resolve_for_eye(self.which_eye)
             if self.decentration_config.baseline_diameter is None:
-                self.decentration_config.baseline_diameter = self.get_pupil_diameter()
+                self.decentration_config.baseline_diameter = self.pupil_diameter
 
     def set_model(self, model: str | EyeModel) -> None:
         """Change the eye model of this placed eye.
@@ -657,13 +657,12 @@ class Eye:
     # Pupil size, position and shape
     # ---------------------------------------------------------------------------
 
-    def get_pupil(self) -> PupilData:
-        """Get pupil boundary points in world coordinates.
-
-        Retrieves boundary points from pupil object and transforms to world coordinates.
+    @property
+    def pupil_boundary_in_world(self) -> np.ndarray:
+        """The boundary points of the pupil in world coordinates.
 
         Returns:
-            PupilData object with boundary_points attribute set
+            (4, N) array of homogeneous points, one column for each point.
 
         """
         # Get pupil boundary points from pupil object
@@ -681,39 +680,26 @@ class Eye:
             )
 
         # Transform to world coordinates
-        pupil_world = self.trans @ pupil_points
+        return np.asarray(self.trans) @ pupil_points
 
-        return PupilData(boundary_points=pupil_world)
-
-    def get_pupil_position(self) -> Position3D:
-        """Get pupil center position: on the optical axis, the anterior chamber depth behind the corneal apex.
-
-        Returns:
-            Pupil center position
-
-        """
-        apex = self.cornea.get_apex_position()
-        return Position3D(apex.x, apex.y, apex.z + self.get_anterior_chamber_depth())
-
-    def get_anterior_chamber_depth(self) -> float:
+    @property
+    def anterior_chamber_depth(self) -> float:
         """Distance from the corneal apex to the pupil plane in mm, scaled with the corneal radius if the cornea scales."""
         return self.model.anterior_chamber_depth * self.cornea.get_scale_factor()
 
-    def get_pupil_radii(self) -> tuple[float, float]:
-        """The two radii of the pupil.
+    @property
+    def pupil_radii(self) -> tuple[float, float]:
+        """The two radii of the pupil, (x_radius, y_radius) in mm.
 
-        Returns:
-            Tuple of (x_radius, y_radius) in mm
-
+        They are changed with ``set_pupil_radii``.
         """
         return self.pupil.get_radii()
 
-    def get_pupil_diameter(self) -> float:
-        """The physical diameter of the pupil.
+    @property
+    def pupil_diameter(self) -> float:
+        """The physical diameter of the pupil in mm.
 
-        Returns:
-            Pupil diameter in mm
-
+        It is changed with ``set_pupil_diameter`` or ``resize_pupil``.
         """
         return self.pupil.get_diameter()
 
@@ -742,7 +728,7 @@ class Eye:
         """
         if diameter in self._size_shapes:
             self.pupil = create_pupil(
-                "contour", self.get_pupil_position(), None, None, contour=self._size_shapes[diameter]
+                "contour", self._pupil_position_on_axis(), None, None, contour=self._size_shapes[diameter]
             )
         self.resize_pupil(diameter)
 
@@ -791,13 +777,9 @@ class Eye:
         self._pupil_offset = Position3D(x - configured.x, y - configured.y, z - configured.z)
         self.pupil.pos_pupil = Position3D(x, y, z)
 
-    def get_pupil_center_in_world(self) -> Position3D:
-        """The center of the pupil in world coordinates.
-
-        Returns:
-            Pupil center position in world coordinates
-
-        """
+    @property
+    def pupil_center_in_world(self) -> Position3D:
+        """The center of the pupil in world coordinates."""
         return self.pupil.get_center_world_coords(self.trans)
 
     def _calculate_decentration_offset(self, current_diameter: float) -> Position3D:
@@ -827,16 +809,24 @@ class Eye:
             **self.decentration_config.get_model_params(),
         )
 
+    def _pupil_position_on_axis(self) -> Position3D:
+        """The point on the optical axis that lies the anterior chamber depth behind the corneal apex.
+
+        The pupil center is at this point before the off-axis offset, the decentration and an offset set by hand.
+        """
+        apex = self.cornea.get_apex_position()
+        return Position3D(apex.x, apex.y, apex.z + self.anterior_chamber_depth)
+
     def _configured_pupil_position(self) -> Position3D:
         """Pupil center that the optical axis and the pupil-center configs give at the current pupil size.
 
         The position is the optical-axis base plus the static off-axis offset and the size-dependent
         decentration, each applied only when its config is enabled.
         """
-        base = self.get_pupil_position()
+        base = self._pupil_position_on_axis()
         offset = self.off_axis_pupil.offset_for_eye(self.which_eye)
         if self.decentration_config.enabled:
-            decentration = self._calculate_decentration_offset(self.get_pupil_diameter())
+            decentration = self._calculate_decentration_offset(self.pupil_diameter)
             offset = Position3D(offset.x + decentration.x, offset.y + decentration.y, offset.z + decentration.z)
         return Position3D(base.x + offset.x, base.y + offset.y, base.z + offset.z)
 
@@ -858,7 +848,11 @@ class Eye:
 
         """
         self.pupil = create_pupil(
-            "contour", self.get_pupil_position(), None, None, contour=np.asarray(contour, dtype=float).reshape(-1, 2)
+            "contour",
+            self._pupil_position_on_axis(),
+            None,
+            None,
+            contour=np.asarray(contour, dtype=float).reshape(-1, 2),
         )
         self._update_pupil_position()
 
@@ -1076,7 +1070,7 @@ class Eye:
         cornea_center = Position3D.from_array(self.cornea.trans @ np.array(self.cornea.center))
         apex_pos = self.cornea.get_apex_position()
         pupil_pos = self.pupil.pos_pupil
-        x_radius, _ = self.get_pupil_radii()
+        x_radius, _ = self.pupil_radii
 
         data = [
             ["Anterior corneal radius R_a (mm)", f"{self.cornea.anterior_radius:.3f}"],
@@ -1085,7 +1079,7 @@ class Eye:
             *self._rotation_center_rows(),
             ["Corneal thickness t (mm)", f"{self.cornea.thickness:.3f}"],
             ["Corneal depth d_c (mm)", f"{self.cornea.get_corneal_depth():.3f}"],
-            ["Anterior chamber depth (mm)", f"{self.get_anterior_chamber_depth():.3f}"],
+            ["Anterior chamber depth (mm)", f"{self.anterior_chamber_depth:.3f}"],
             ["Refractive index n_cornea", f"{self.cornea.refractive_index:.3f}"],
             ["Refractive index n_aqueous", f"{self.model.n_aqueous_humor:.3f}"],
             ["Fovea α (deg)", f"{self.model.fovea_alpha_deg:.1f}"],

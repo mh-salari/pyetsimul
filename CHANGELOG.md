@@ -253,6 +253,20 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   are `cornea.get_scale_factor()`, `cornea.get_corneal_depth()`, `cornea.get_apex_position()` and
   `cornea.cornea_center_to_rotation_center_default`. `create_cornea(name, ...)` no longer needs a center.
 
+- **Changed: the pupil size, the pupil center and the anterior chamber depth of an eye are read as properties.**
+  Before, they were read with a call: `eye.get_pupil_diameter()`, `eye.get_pupil_radii()`,
+  `eye.get_anterior_chamber_depth()` and `eye.get_pupil_center_in_world()`. Now they are `eye.pupil_diameter`,
+  `eye.pupil_radii`, `eye.anterior_chamber_depth` and `eye.pupil_center_in_world`, without brackets. The methods that
+  change the pupil keep their names.
+
+- **Changed: `eye.get_pupil()` is now `eye.pupil_boundary_in_world`.**
+  Before, `eye.get_pupil().boundary_points` gave the boundary points of the pupil in world coordinates. Now
+  `eye.pupil_boundary_in_world` gives the same array of points directly.
+
+- **Removed: `Eye.get_pupil_position`.**
+  It returned the point on the optical axis at the anterior chamber depth. The pupil center is there only when it has
+  no offset. The pupil center in eye coordinates is `eye.pupil.pos_pupil`.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

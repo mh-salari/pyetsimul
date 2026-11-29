@@ -81,7 +81,7 @@ def test_apparent_size_is_the_physical_size_times_the_magnification(model: str, 
     """A pupil set to an apparent size is smaller than that size by the corneal magnification at its own size."""
     eye, camera = eye_and_camera(model)
     set_apparent_pupil_diameter(eye, camera, apparent_diameter)
-    physical = eye.get_pupil_diameter()
+    physical = eye.pupil_diameter
     assert physical < apparent_diameter
     assert physical * corneal_magnification(eye, camera) == pytest.approx(apparent_diameter, abs=1e-9)
 
@@ -105,7 +105,7 @@ def test_resizing_the_pupil_does_not_take_a_registered_shape() -> None:
     eye.register_pupil_shape(4.0, wavy_contour())
     eye.resize_pupil(4.0)
     assert isinstance(eye.pupil, EllipticalPupil)
-    assert eye.get_pupil_diameter() == pytest.approx(4.0)
+    assert eye.pupil_diameter == pytest.approx(4.0)
     eye.set_pupil_diameter(4.0)
     assert isinstance(eye.pupil, ContourPupil)
 
@@ -116,7 +116,7 @@ def test_apparent_size_takes_the_shape_registered_for_it() -> None:
     eye.register_pupil_shape(4.0, wavy_contour())
     set_apparent_pupil_diameter(eye, camera, 4.0)
     assert isinstance(eye.pupil, ContourPupil)
-    assert eye.get_pupil_diameter() < 4.0
+    assert eye.pupil_diameter < 4.0
 
 
 # ---------------------------------------------------------------------------
@@ -203,11 +203,11 @@ def test_pupil_from_a_contour_has_its_shape_at_every_size() -> None:
 
     eye.set_pupil_from_contour(contour)
     assert isinstance(eye.pupil, ContourPupil)
-    assert eye.get_pupil_diameter() == pytest.approx(2.0 * mean_radius)
+    assert eye.pupil_diameter == pytest.approx(2.0 * mean_radius)
     npt.assert_allclose(outline_around_its_center(eye), around_center, atol=1e-12)
 
     eye.set_pupil_diameter(5.0)
-    assert eye.get_pupil_diameter() == pytest.approx(5.0)
+    assert eye.pupil_diameter == pytest.approx(5.0)
     npt.assert_allclose(outline_around_its_center(eye), around_center * 2.5 / mean_radius, atol=1e-12)
 
 
@@ -227,4 +227,4 @@ def test_registered_shape_is_taken_when_its_size_is_set() -> None:
 
     eye.set_pupil_diameter(5.0)
     assert isinstance(eye.pupil, ContourPupil)
-    assert eye.get_pupil_diameter() == pytest.approx(5.0)
+    assert eye.pupil_diameter == pytest.approx(5.0)

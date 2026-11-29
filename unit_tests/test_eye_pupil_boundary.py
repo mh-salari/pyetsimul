@@ -1,4 +1,4 @@
-"""Unit tests for Eye.get_pupil method."""
+"""Unit tests for the pupil boundary of an eye in world coordinates."""
 
 import numpy as np
 
@@ -9,10 +9,10 @@ from pyetsimul.core.off_axis_pupil import OffAxisPupilConfig
 
 
 def test_default_n() -> None:
-    """Test get_pupil with N=20 and MATLAB reference values."""
+    """Test pupil_boundary_in_world with N=20 and MATLAB reference values."""
     e = Eye(model="et_simul")
     e.pupil.n = 20  # the MATLAB reference samples the pupil boundary at 20 points
-    pupil_boundary_points = e.get_pupil().boundary_points
+    pupil_boundary_points = e.pupil_boundary_in_world
 
     # MATLAB reference values for first 5 points
     expected_first_5 = np.array([
@@ -56,17 +56,17 @@ def test_default_n() -> None:
     assert np.allclose(pupil_boundary_points[3, :], 1.0, rtol=1e-12)
 
     # Test circle properties
-    pupil_center = np.array(e.get_pupil_center_in_world())[:3]
+    pupil_center = np.array(e.pupil_center_in_world)[:3]
     radii = np.linalg.norm(pupil_boundary_points[:3, :] - pupil_center.reshape(-1, 1), axis=0)
     expected_radius = 3.0
     assert np.allclose(radii, expected_radius, rtol=1e-12)
 
 
 def test_custom_n_8() -> None:
-    """Test get_pupil with N=8 and MATLAB reference values."""
+    """Test pupil_boundary_in_world with N=8 and MATLAB reference values."""
     e = Eye(model="et_simul")
     e.pupil.n = 8  # Set pupil resolution to 8
-    pupil_boundary_points = e.get_pupil().boundary_points
+    pupil_boundary_points = e.pupil_boundary_in_world
 
     # MATLAB reference values for all 8 points
     expected_points = np.array([
@@ -128,7 +128,7 @@ def test_custom_n_8() -> None:
 
 
 def test_custom_corneal_radius() -> None:
-    """Test get_pupil with custom corneal radius and MATLAB reference values."""
+    """Test pupil_boundary_in_world with custom corneal radius and MATLAB reference values."""
     r_cornea_custom = 10  # 10mm corneal radius
     e = Eye(
         model=EyeModel(
@@ -139,7 +139,7 @@ def test_custom_corneal_radius() -> None:
         )
     )
     e.pupil.n = 12  # Set pupil resolution to 12
-    pupil_boundary_points = e.get_pupil().boundary_points
+    pupil_boundary_points = e.pupil_boundary_in_world
 
     # MATLAB reference values for scaled eye
     expected_points = np.array([
@@ -222,7 +222,7 @@ def test_custom_corneal_radius() -> None:
 
 
 def test_custom_rest_position() -> None:
-    """Test get_pupil with custom rest position and MATLAB reference values."""
+    """Test pupil_boundary_in_world with custom rest position and MATLAB reference values."""
     # Create eye with 45-degree rotation around Y-axis
     theta = 45 / 180 * np.pi
     custom_rest = np.array([
@@ -238,7 +238,7 @@ def test_custom_rest_position() -> None:
     )
     e.set_rest_orientation(custom_rest)
     e.pupil.n = 6  # Set pupil resolution to 6
-    pupil_boundary_points = e.get_pupil().boundary_points
+    pupil_boundary_points = e.pupil_boundary_in_world
 
     # MATLAB reference values for rotated eye
     expected_points = np.array([
@@ -288,7 +288,7 @@ def test_output_properties() -> None:
     """Test that output has correct properties."""
     e = Eye(model="et_simul")
     e.pupil.n = 16  # Set pupil resolution to 16
-    pupil_boundary_points = e.get_pupil().boundary_points
+    pupil_boundary_points = e.pupil_boundary_in_world
 
     # Check types and shapes
     assert isinstance(pupil_boundary_points, np.ndarray)
@@ -302,7 +302,7 @@ def test_output_properties() -> None:
     assert np.all(np.isfinite(pupil_boundary_points))
 
     # Test circle properties
-    pupil_center = np.array(e.get_pupil_center_in_world())[:3]
+    pupil_center = np.array(e.pupil_center_in_world)[:3]
     radii = np.linalg.norm(pupil_boundary_points[:3, :] - pupil_center.reshape(-1, 1), axis=0)
     expected_radius = np.linalg.norm(np.array(e.pupil.x_pupil)[:3])
     assert np.allclose(radii, expected_radius, rtol=1e-12)

@@ -161,7 +161,7 @@ class PupilSizeWithDecentrationVariation(GenericEyeVariation):
             # The automatic baseline is the eye's own baseline if it has one, else the diameter the eye has
             # before the sweep changes it. Taken here, because the eye would set it after the size change.
             own_baseline = eye.decentration_config.baseline_diameter
-            config.baseline_diameter = eye.get_pupil_diameter() if own_baseline is None else own_baseline
+            config.baseline_diameter = eye.pupil_diameter if own_baseline is None else own_baseline
         eye.decentration_config = config
         # Set pupil diameter - this will trigger decentration
         eye.set_pupil_diameter(value)

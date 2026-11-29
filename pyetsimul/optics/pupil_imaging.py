@@ -65,7 +65,7 @@ def get_pupil_image(
     if center_method not in PUPIL_CENTER_METHODS:
         raise ValueError(f"Unknown center_method '{center_method}'. Use one of {PUPIL_CENTER_METHODS}")
 
-    pupil_world = eye.get_pupil().boundary_points  # 4 x N homogeneous world points
+    pupil_world = eye.pupil_boundary_in_world  # 4 x N homogeneous world points
     if use_refraction:
         on_cornea, seen = find_refracted_positions(eye, camera.position, pupil_world[:3, :].T)
         observed = [Position3D(*on_cornea[i]) for i in np.nonzero(seen)[0]]
@@ -262,7 +262,7 @@ def reverse_project_to_pupil_plane(eye: "Eye", camera: "Camera", image_points: l
     """
     transform = np.asarray(eye.trans)
     x_axis, y_axis = transform[:3, 0], transform[:3, 1]
-    pupil_center = np.asarray(eye.get_pupil().boundary_points)[:3].mean(axis=1)
+    pupil_center = eye.pupil_boundary_in_world[:3].mean(axis=1)
 
     def residual(offset: np.ndarray, target: np.ndarray) -> np.ndarray:
         world = pupil_center + offset[0] * x_axis + offset[1] * y_axis

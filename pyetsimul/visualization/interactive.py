@@ -241,7 +241,7 @@ def plot_interactive_pupil_comparison(
         target_point: Initial target point
 
     """
-    initial_pupil_radii = eye_elliptical.get_pupil_radii()
+    initial_pupil_radii = eye_elliptical.pupil_radii
 
     info("Pupil Shape Comparison")
     info("=" * 50)
@@ -251,14 +251,14 @@ def plot_interactive_pupil_comparison(
 
     def handle_pupil_size_decrease(_event: object, _controls: InteractiveControls) -> None:
         """Handle [ key - make pupil smaller."""
-        current_radii = eye_elliptical.get_pupil_radii()
+        current_radii = eye_elliptical.pupil_radii
         new_radius = max(0.5, current_radii[0] - 0.5)
         eye_elliptical.set_pupil_radii(new_radius, new_radius)
         eye_realistic.set_pupil_radii(new_radius, new_radius)
 
     def handle_pupil_size_increase(_event: object, _controls: InteractiveControls) -> None:
         """Handle ] key - make pupil bigger."""
-        current_radii = eye_elliptical.get_pupil_radii()
+        current_radii = eye_elliptical.pupil_radii
         new_radius = min(5, current_radii[0] + 0.5)
         eye_elliptical.set_pupil_radii(new_radius, new_radius)
         eye_realistic.set_pupil_radii(new_radius, new_radius)
@@ -405,7 +405,7 @@ def plot_interactive_pupil_comparison(
 
         # Update title with current positions and pupil size
         eye_pos = eye_elliptical.position
-        pupil_radii = eye_elliptical.get_pupil_radii()
+        pupil_radii = eye_elliptical.pupil_radii
         pupil_diameter = pupil_radii[0] * 2  # diameter in mm
         fig.suptitle(
             f"Target X={controls.target_point.x:.1f} mm, Y={controls.target_point.y:.1f} mm, Z={controls.target_point.z:.1f} mm\n"

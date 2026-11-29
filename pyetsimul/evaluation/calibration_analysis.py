@@ -116,7 +116,7 @@ def accuracy_at_calibration_points(et: EyeTracker, eye: Eye) -> CalibrationResul
 
     # Output eye measurements
     info(f"Corneal radius: {eye.cornea.anterior_radius:.3g} mm")
-    info(f"Pupil diameter: {eye.get_pupil_diameter():.3g} mm")
+    info(f"Pupil diameter: {eye.pupil_diameter:.3g} mm")
 
     # Initialize result arrays
     actual_points = []
