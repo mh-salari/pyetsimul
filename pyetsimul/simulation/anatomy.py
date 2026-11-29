@@ -139,11 +139,11 @@ class PupilSizeWithDecentrationVariation(GenericEyeVariation):
         max_mm = self.value_range[1]
 
         config = self.decentration_config
-        baseline_mm = config.baseline_diameter or "auto"
+        baseline = "auto" if config.baseline_diameter is None else f"{config.baseline_diameter}mm"
 
-        decentration_details = f"{config.model_name}, baseline={baseline_mm}mm"
+        decentration_details = f"{config.model_name}, baseline={baseline}"
         if config.use_individual_variation:
-            seed_info = f"seed={config.individual_seed}" if config.individual_seed else "random"
+            seed_info = "random" if config.individual_seed is None else f"seed={config.individual_seed}"
             decentration_details += f", individual_variation ({seed_info})"
         else:
             params_str = ", ".join(f"{k}={v:.2f}" for k, v in config.model_params.items())
