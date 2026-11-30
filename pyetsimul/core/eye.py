@@ -11,6 +11,7 @@ import numpy as np
 from pyetsimul.log import info, table
 
 from ..geometry.listings_law import calculate_eye_rotation
+from ..optics.gradient_index import RefractiveIndex
 from ..optics.surfaces import Surface
 from ..types import Direction3D, Position3D, RotationMatrix, TransformationMatrix, Vector3D
 from .cornea import ConicCornea, Cornea, SphericalCornea
@@ -944,12 +945,11 @@ class Eye:
     # ---------------------------------------------------------------------------
 
     @property
-    def lens_surfaces(self) -> list[Surface]:
-        """The surfaces of the lens from front to back, in eye-local coordinates.
+    def _lens_front_vertex_z(self) -> float:
+        """Eye-local z of the front vertex of the untilted and centered lens.
 
         The front vertex of a relaxed lens lies the anterior chamber depth behind the corneal apex, on the axis
-        of the eye. An accommodated lens lies in front of that by the forward shift that its model gives. The
-        tilt and the decentration of the lens are applied for the side of this eye.
+        of the eye. An accommodated lens lies in front of that by the forward shift that its model gives.
 
         Raises:
             ValueError: If the eye has no lens.
@@ -957,8 +957,33 @@ class Eye:
         """
         if self.lens is None:
             raise ValueError("The eye has no lens. Give its model one, for example EyeModel(lens=Navarro1985Lens()).")
-        front_vertex_z = self.cornea.apex_position.z + self.anterior_chamber_depth - self.lens.forward_shift
+        return self.cornea.apex_position.z + self.anterior_chamber_depth - self.lens.forward_shift
+
+    @property
+    def lens_surfaces(self) -> list[Surface]:
+        """The surfaces of the lens from front to back, in eye-local coordinates.
+
+        The tilt and the decentration of the lens are applied for the side of this eye.
+
+        Raises:
+            ValueError: If the eye has no lens.
+
+        """
+        front_vertex_z = self._lens_front_vertex_z
         return self.lens.surfaces_in_eye(front_vertex_z, self.which_eye)
+
+    @property
+    def lens_refractive_indices(self) -> list[RefractiveIndex]:
+        """The refractive index behind each surface of the lens except the last, in eye-local coordinates.
+
+        A gradient index is placed in the eye like the surfaces of the lens.
+
+        Raises:
+            ValueError: If the eye has no lens.
+
+        """
+        front_vertex_z = self._lens_front_vertex_z
+        return self.lens.refractive_indices_in_eye(front_vertex_z, self.which_eye)
 
     @property
     def eyeball_center_z(self) -> float:

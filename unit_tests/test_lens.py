@@ -594,11 +594,25 @@ def test_default_eye_has_the_balanced_lens_for_age_30_of_goncharov_and_dainty() 
 
 @pytest.mark.parametrize("name", ["et_simul", "gkaModelEye"])
 def test_eye_models_of_other_simulators_have_no_lens(name: str) -> None:
-    """The et_simul and the gkaModelEye eye model have no lens, and asking such an eye for lens surfaces is an error."""
+    """The et_simul and the gkaModelEye eye model have no lens, and asking such an eye for its lens is an error."""
     eye = Eye(model=name)
     assert eye.lens is None
     with pytest.raises(ValueError, match="no lens"):
         _ = eye.lens_surfaces
+    with pytest.raises(ValueError, match="no lens"):
+        _ = eye.lens_refractive_indices
+
+
+@pytest.mark.parametrize("which_eye", ["right", "left"])
+def test_refractive_index_of_the_lens_in_the_eye_is_placed_with_its_surfaces(which_eye: str) -> None:
+    """At the front and the back vertex of the lens in the eye, its gradient index has the surface index."""
+    lens = Navarro2014Lens(accommodation=2.0, tilt_temporal_deg=3.0, decentration_nasal_mm=0.2)
+    eye = Eye(model=EyeModel(lens=lens), which_eye=which_eye)
+    surfaces, indices = eye.lens_surfaces, eye.lens_refractive_indices
+    front_vertex = surfaces[0].rotation @ surfaces[0].surface.apex + surfaces[0].translation
+    back_vertex = surfaces[-1].rotation @ surfaces[-1].surface.apex + surfaces[-1].translation
+    assert indices[1].index(front_vertex[None, :])[0] == pytest.approx(lens.surface_index, abs=1e-12)
+    assert indices[2].index(back_vertex[None, :])[0] == pytest.approx(lens.surface_index, abs=1e-12)
 
 
 @pytest.mark.parametrize(

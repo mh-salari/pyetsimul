@@ -3,15 +3,18 @@
 A 2D schematic of an eye's optical and geometric parameters in the eye's own frame, with the corneal apex at
 the origin and the optical axis along x. It draws the corneal profile (anterior, plus the posterior surface and
 tear film for two-surface corneas) turned by the corneal tilt, the pupil aperture, the sclera meeting the
-cornea at the limbus, the apex, pupil, corneal-center and rotation-center positions along the optical axis, and
-the visual axis tilted from the optical axis by the horizontal angle kappa toward the fovea. All geometry is read
+cornea at the limbus, the crystalline lens, the apex, pupil, corneal-center and rotation-center positions along the
+optical axis, and the visual axis tilted from the optical axis by the horizontal angle kappa toward the fovea. All geometry is read
 from the eye, so the figure adapts when its parameters change.
 """
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
 import numpy as np
+
+from ..optics.gradient_index import GradientIndex
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -27,6 +30,7 @@ DEFAULT_COLORS = {
     "tear_film": "#5DADE2",
     "sclera": "0.45",
     "iris": "#7B4AA0",
+    "lens": "#B9770E",
     "optical_axis": "black",
     "visual_axis": "#16A085",
     "apex": "#E67E22",
@@ -59,6 +63,70 @@ def _circle_through(
     b = 0.5 * np.array([x2**2 - x1**2 + y2**2 - y1**2, x3**2 - x1**2 + y3**2 - y1**2])
     center = np.linalg.solve(a, b)
     return center, float(np.hypot(x1 - center[0], y1 - center[1]))
+
+
+# Lines of equal refractive index inside a gradient-index lens are drawn at multiples of this step.
+_INDEX_CONTOUR_STEP = 0.01
+# Number of sample points across the lens and along its axis for the lens outline and the index contours.
+_LENS_SAMPLES_ACROSS = 241
+_LENS_SAMPLES_ALONG = 241
+
+
+def _draw_lens(ax: "Axes", eye: "Eye", depth: Callable[[float], float], color: str) -> None:
+    """Draw the crystalline lens of the eye in the horizontal plane through the axis of the eye.
+
+    The front and the back surface form the outline, which is closed at the lens edge. The inner surfaces are
+    thin dotted lines. In a gradient-index lens, lines of equal refractive index are drawn at multiples of
+    ``_INDEX_CONTOUR_STEP``. The lens is found by sending lines along the axis of the eye through the plane, so a
+    tilt or a decentration of the lens shows in the drawing.
+    """
+    surfaces, indices = eye.lens_surfaces, eye.lens_refractive_indices
+    temporal_sign = -1.0 if eye.which_eye == "left" else 1.0
+    half_width = eye.lens.diameter / 2.0 + abs(eye.lens.decentration_nasal_mm)
+    x = np.linspace(-half_width, half_width, _LENS_SAMPLES_ACROSS)
+    start_z = surfaces[0].intersect(np.zeros((1, 3)), np.array([[0.0, 0.0, 1.0]]))[0][0, 2] - 5.0
+    origins = np.column_stack([x, np.zeros_like(x), np.full_like(x, start_z)])
+    along_axis = np.tile([0.0, 0.0, 1.0], (len(x), 1))
+    crossings = []
+    for surface in surfaces:
+        points, meets = surface.intersect(origins, along_axis)
+        crossings.append(np.where(meets, points[:, 2], np.nan))
+    crossings = np.array(crossings)
+    inside = np.all(np.isfinite(crossings[[0, -1]]), axis=0)
+    lateral = temporal_sign * x
+
+    def plot_surface(z: np.ndarray, **style: object) -> None:
+        ax.plot([depth(value) for value in z[inside]], lateral[inside], color=color, **style)
+
+    plot_surface(crossings[0], lw=1.2)
+    plot_surface(crossings[-1], lw=1.2)
+    for edge in (np.flatnonzero(inside)[0], np.flatnonzero(inside)[-1]):
+        ax.plot([depth(crossings[0, edge]), depth(crossings[-1, edge])], [lateral[edge]] * 2, color=color, lw=1.2)
+    for inner in crossings[1:-1]:
+        plot_surface(inner, lw=0.6, ls=":")
+
+    if not any(isinstance(index, GradientIndex) for index in indices):
+        return
+    z = np.linspace(np.nanmin(crossings[0]), np.nanmax(crossings[-1]), _LENS_SAMPLES_ALONG)
+    grid_x, grid_z = np.meshgrid(x, z)
+    values = np.full(grid_x.shape, np.nan)
+    for part, index in enumerate(indices):
+        within = inside & (grid_z >= crossings[part]) & (grid_z < crossings[part + 1])
+        points = np.column_stack([grid_x[within], np.zeros(within.sum()), grid_z[within]])
+        values[within] = index.index(points) if isinstance(index, GradientIndex) else index
+    lowest, highest = np.nanmin(values), np.nanmax(values)
+    first = np.ceil(lowest / _INDEX_CONTOUR_STEP) * _INDEX_CONTOUR_STEP
+    levels = np.arange(first, highest, _INDEX_CONTOUR_STEP)
+    if len(levels) > 0:
+        ax.contour(
+            np.vectorize(depth)(grid_z),
+            temporal_sign * grid_x,
+            values,
+            levels=levels,
+            colors=color,
+            linewidths=0.5,
+            alpha=0.55,
+        )
 
 
 def plot_eye_cross_section(
@@ -164,6 +232,8 @@ def plot_eye_cross_section(
     ax.plot(
         globe_center[0] + globe_r * np.cos(b), globe_center[1] + globe_r * np.sin(b), color=color["sclera"], lw=2.0
     )
+    if eye.lens is not None:
+        _draw_lens(ax, eye, depth, color["lens"])
     for s in (1, -1):  # iris: the aperture edges from the pupil rim out to the limbus
         ax.plot([acd, acd], [s * pupil_d / 2, s * limbus_r * 0.96], color=color["iris"], lw=3.5)
 

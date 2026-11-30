@@ -348,6 +348,11 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   polynomial in the axial distance and the radial distance from an axis. `PowerLawIndex` is the index of the lens of
   Navarro et al. (2007a), which follows a power law between the center of the lens and its surface.
 
+- **Added: the cross-section plot draws the crystalline lens.**
+  `plot_eye_cross_section` draws the outline of the lens, its inner surfaces and, for a gradient-index lens, lines of
+  equal refractive index. `eye.lens_refractive_indices` returns the refractive index of each part of the lens in eye
+  coordinates.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
