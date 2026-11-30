@@ -10,6 +10,9 @@ import numpy as np
 Triple = tuple[float, float, float]
 
 _MIN_RAY_PARAMETER = 1e-12  # a crossing nearer to the start of a ray than this distance is the start itself
+# A ray that starts on a surface meets that surface at its origin. Rounding can place that crossing a little
+# behind the origin, so a crossing less than this distance in mm behind the origin counts as at the origin.
+_ORIGIN_TOLERANCE = 1e-9
 _MIN_GRADIENT_LENGTH = 1e-15  # a gradient shorter than this is zero and gives no normal
 _MIN_QUADRATIC_COEFFICIENT = 1e-14  # below this size the t^2 term of a ray's equation is 0 and the equation is linear
 _ROTATION_TOLERANCE = 1e-9  # a matrix is a rotation when it times its transpose is this close to the identity
@@ -116,8 +119,8 @@ class SphereSurface(Surface):
         t1 = (-b - root) / 2.0
         t2 = (-b + root) / 2.0
         nearer, farther = np.minimum(t1, t2), np.maximum(t1, t2)
-        t = np.where(nearer >= 0.0, nearer, farther)
-        return origins + t[:, None] * d, meets & (farther >= 0.0)
+        t = np.where(nearer >= -_ORIGIN_TOLERANCE, nearer, farther)
+        return origins + t[:, None] * d, meets & (farther >= -_ORIGIN_TOLERANCE)
 
     def normal(self, points: np.ndarray) -> np.ndarray:
         """Unit normals of the sphere at the given points, pointing away from its center."""
@@ -339,7 +342,7 @@ class ConicSurface(Surface):
         d = unit_rows(directions)
         from_apex = origins - self.apex
         t, meets = self._first_crossing(
-            (from_apex[:, 0], from_apex[:, 1], from_apex[:, 2]), (d[:, 0], d[:, 1], d[:, 2]), 0.0
+            (from_apex[:, 0], from_apex[:, 1], from_apex[:, 2]), (d[:, 0], d[:, 1], d[:, 2]), -_ORIGIN_TOLERANCE
         )
         return origins + t[:, None] * d, meets
 
@@ -462,7 +465,7 @@ class PlaneSurface(Surface):
         toward_plane = d @ self.facing
         not_parallel = np.abs(toward_plane) > _MIN_RAY_PARAMETER
         t = ((self.point - origins) @ self.facing) / np.where(not_parallel, toward_plane, 1.0)
-        return origins + t[:, None] * d, not_parallel & (t >= 0.0)
+        return origins + t[:, None] * d, not_parallel & (t >= -_ORIGIN_TOLERANCE)
 
     def normal(self, points: np.ndarray) -> np.ndarray:
         """Unit normals of the plane at the given points, which all point in the direction that the plane faces."""

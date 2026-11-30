@@ -453,3 +453,34 @@ def test_plane_needs_a_direction_to_face() -> None:
     """A direction of length 0 describes no plane."""
     with pytest.raises(ValueError, match="facing"):
         PlaneSurface(np.zeros(3), np.zeros(3))
+
+
+# ---------------------------------------------------------------------------
+# A ray that starts on a surface
+# ---------------------------------------------------------------------------
+
+ALONG_Z = np.array([0.0, 0.0, 1.0])
+# A hyperboloid with a diameter, like the front surface of a crystalline lens.
+LENS_FRONT = ConicSurface(np.zeros(3), 10.96, -4.0, diameter=9.1)
+
+
+@pytest.mark.parametrize(
+    ("surface", "toward"),
+    [
+        (SPHERE, ALONG_Z),
+        (CONIC, ALONG_Z),
+        (TORIC, ALONG_Z),
+        (LENS_FRONT, ALONG_Z),
+        (PLACED_CONIC, ALONG_Z),
+        (PLANE, -PLANE_FACING),
+    ],
+    ids=["sphere", "conic", "toric", "hyperboloid", "placed", "plane"],
+)
+def test_ray_that_starts_on_a_surface_meets_it_where_it_starts(surface: Surface, toward: np.ndarray) -> None:
+    """A ray that starts on a surface meets that surface at its origin, also where rounding puts the crossing behind it."""
+    d = unit_rows(toward + 0.2 * directions(500, seed=11))
+    on_surface, meets = surface.intersect(surface.center - 30.0 * d, d)
+    assert meets.all()
+    again, meets_again = surface.intersect(on_surface, d)
+    assert meets_again.all()
+    npt.assert_allclose(again, on_surface, rtol=0, atol=1e-9)
