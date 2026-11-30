@@ -8,7 +8,7 @@ import numpy.testing as npt
 import pytest
 
 from pyetsimul.core.eye import Eye
-from pyetsimul.core.eye_model import EyeModel
+from pyetsimul.core.eye_model import EyeModel, get_eye_model
 from pyetsimul.core.lens import (
     GONCHAROV_AGES,
     GONCHAROV_KINDS,
@@ -346,9 +346,21 @@ def test_accommodation_of_a_placed_eye_is_changed_through_its_model() -> None:
     assert eye.lens_surfaces[0].radius == pytest.approx(10.2 - 1.75 * math.log(3.0))
 
 
-def test_eye_without_a_lens_has_no_lens_surfaces() -> None:
-    """The default eye has no lens yet, and asking for its lens surfaces is an error."""
-    eye = Eye()
+def test_default_eye_has_the_balanced_lens_for_age_30_of_goncharov_and_dainty() -> None:
+    """The default eye model, also under its name, has the lens of Goncharov & Dainty (2007), as its cornea does."""
+    for model in (EyeModel(), get_eye_model("PyEtSimul")):
+        assert model.lens == Goncharov2007Lens(age=30, kind="balanced")
+    front, flat, back = Eye().lens_surfaces
+    apex_z = Eye().cornea.apex_position.z
+    assert front.apex[2] - apex_z == pytest.approx(3.54)
+    assert flat.point[2] - apex_z == pytest.approx(3.54 + 2.00)
+    assert back.apex[2] - apex_z == pytest.approx(3.54 + 3.69)
+
+
+@pytest.mark.parametrize("name", ["et_simul", "gkaModelEye"])
+def test_eye_models_of_other_simulators_have_no_lens(name: str) -> None:
+    """The et_simul and the gkaModelEye eye model have no lens, and asking such an eye for lens surfaces is an error."""
+    eye = Eye(model=name)
     assert eye.lens is None
     with pytest.raises(ValueError, match="no lens"):
         _ = eye.lens_surfaces
@@ -377,7 +389,7 @@ def test_lens_is_saved_and_loaded_with_the_eye_model(lens: Lens) -> None:
 
 def test_eye_model_without_a_lens_is_saved_and_loaded_without_one() -> None:
     """A model without a lens stays without one."""
-    assert EyeModel.deserialize(EyeModel().serialize()).lens is None
+    assert EyeModel.deserialize(EyeModel(lens=None).serialize()).lens is None
 
 
 # ---------------------------------------------------------------------------

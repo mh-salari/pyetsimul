@@ -13,7 +13,7 @@ from .cornea import ConicCornea, Cornea, SphericalCornea
 from .corneal_tilt import CornealTilt, navarro_2006_corneal_tilt
 from .default_configs import EyeAnatomyDefaults
 from .eye_operations import LOOK_AT_METHODS
-from .lens import Lens
+from .lens import Goncharov2007Lens, Lens
 from .off_axis_pupil import OffAxisPupilConfig
 from .pupil import RealisticPupilParams
 from .pupil_decentration import PupilDecentrationConfig
@@ -49,7 +49,9 @@ class EyeModel:
     # González & Hernández (2006) measured from the keratometric axis.
     cornea_tilt: CornealTilt = field(default_factory=navarro_2006_corneal_tilt)
     # The crystalline lens, or None for an eye without one. Its front vertex lies at the anterior chamber depth.
-    lens: Lens | None = None
+    # The default is the balanced gradient-index lens for age 30 of Goncharov & Dainty (2007). The default cornea
+    # comes from the same paper.
+    lens: Lens | None = field(default_factory=Goncharov2007Lens)
 
     # ---------------------------------------------------------------------------
     # Angle kappa (visual-axis offset from the optical axis; magnitudes, signed per eye side)

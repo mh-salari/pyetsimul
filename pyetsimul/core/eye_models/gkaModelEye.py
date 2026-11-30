@@ -27,6 +27,7 @@ register_eye_model(
         anterior_chamber_depth=3.9,  # aperture stop 3.9 mm behind the apex
         # gkaModelEye's cornea.m keeps the cornea on the optical axis by default (rotation [0 0 0]).
         cornea_tilt=CornealTilt("optical_axis", 0.0, 0.0, 0.0, 0.0),
+        lens=None,  # gkaModelEye has a lens of its own (lens.m), which is not built here
         fovea_displacement=True,
         fovea_alpha_deg=5.45,
         fovea_beta_deg=2.5,

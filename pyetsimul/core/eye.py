@@ -1088,6 +1088,8 @@ class Eye:
             ["Corneal thickness t (mm)", f"{self.cornea.thickness:.3f}"],
             ["Corneal depth d_c (mm)", f"{self.cornea.corneal_depth:.3f}"],
             ["Anterior chamber depth (mm)", f"{self.anterior_chamber_depth:.3f}"],
+            ["Lens", "none" if self.lens is None else type(self.lens).__name__],
+            ["Lens thickness (mm)", "-" if self.lens is None else f"{self.lens.thickness:.3f}"],
             ["Refractive index n_cornea", f"{self.cornea.refractive_index:.3f}"],
             ["Refractive index n_aqueous", f"{self.model.n_aqueous_humor:.3f}"],
             ["Fovea α (deg)", f"{self.model.fovea_alpha_deg:.1f}"],

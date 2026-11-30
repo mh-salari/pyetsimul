@@ -32,6 +32,7 @@ ET_SIMUL = EyeModel(
     anterior_chamber_depth=3.54,  # mm, scaled with the corneal radius
     # et_simul's eye_make.m keeps the cornea on the optical axis.
     cornea_tilt=CornealTilt("optical_axis", 0.0, 0.0, 0.0, 0.0),
+    lens=None,  # et_simul has no lens
     fovea_displacement=True,
     fovea_alpha_deg=6.0,  # horizontal kappa
     fovea_beta_deg=2.0,  # vertical kappa
