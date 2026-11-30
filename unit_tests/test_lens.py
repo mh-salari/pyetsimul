@@ -9,8 +9,21 @@ import pytest
 
 from pyetsimul.core.eye import Eye
 from pyetsimul.core.eye_model import EyeModel
-from pyetsimul.core.lens import ArizonaLens, ConicLens, GullstrandLens, LeGrandLens, Lens, Navarro1985Lens
+from pyetsimul.core.lens import (
+    GONCHAROV_AGES,
+    GONCHAROV_KINDS,
+    ArizonaLens,
+    Atchison2006Lens,
+    ConicLens,
+    Goncharov2007Lens,
+    GullstrandLens,
+    LeGrandLens,
+    Lens,
+    LiouBrennan1997Lens,
+    Navarro1985Lens,
+)
 from pyetsimul.optics.refraction_batch import Refraction, trace_path
+from pyetsimul.optics.surfaces import PlacedSurface
 
 # Refractive indices of the aqueous and the vitreous in the eyes that the lenses come from.
 N_AQUEOUS_NAVARRO = 1.3374
@@ -128,6 +141,135 @@ def test_power_of_a_lens_equals_the_power_printed_for_it(lens: Lens, n_aqueous: 
     assert lens_power(lens, n_aqueous, N_VITREOUS) == pytest.approx(printed_power, abs=5e-4)
 
 
+# Lens power in diopters that Table 6 of Goncharov & Dainty (2007) prints for each of their lenses: in a medium
+# with the index of the lens surface, and in the eye, where the index in front of and behind the lens is 1.336.
+GONCHAROV_POWERS = {
+    (20, "unbalanced"): (12.5, 22.1),
+    (30, "unbalanced"): (12.0, 21.5),
+    (40, "unbalanced"): (11.6, 21.0),
+    (20, "balanced"): (13.8, 21.9),
+    (30, "balanced"): (12.8, 21.3),
+    (40, "balanced"): (11.8, 20.6),
+    (20, "simplified"): (16.5, 21.8),
+    (30, "simplified"): (15.8, 21.3),
+    (40, "simplified"): (15.1, 20.8),
+}
+# The table prints one decimal, so a traced power may differ from it by up to this much.
+PRINTED_TO_ONE_DECIMAL = 0.1
+
+
+@pytest.mark.parametrize("kind", GONCHAROV_KINDS)
+@pytest.mark.parametrize("age", GONCHAROV_AGES)
+def test_goncharov_lens_in_the_eye_has_the_power_of_table_6(age: int, kind: str) -> None:
+    """A ray traced through each gradient-index lens gives the power that the paper prints for the lens in the eye."""
+    in_the_eye = GONCHAROV_POWERS[age, kind][1]
+    assert lens_power(Goncharov2007Lens(age=age, kind=kind), 1.336, 1.336) == pytest.approx(
+        in_the_eye, abs=PRINTED_TO_ONE_DECIMAL
+    )
+
+
+@pytest.mark.parametrize("kind", ["balanced", "simplified"])
+@pytest.mark.parametrize("age", GONCHAROV_AGES)
+def test_goncharov_lens_in_a_medium_of_its_surface_index_has_the_power_of_table_6(age: int, kind: str) -> None:
+    """With the index of the lens surface around the lens, only the gradient index bends the ray.
+
+    Table 6 is checked in this medium for the balanced and the simplified lenses, which have the same index at
+    both vertices. The unbalanced lenses are checked in the eye.
+    """
+    lens = Goncharov2007Lens(age=age, kind=kind)
+    in_surface_index = GONCHAROV_POWERS[age, kind][0]
+    assert lens_power(lens, lens.surface_index, lens.surface_index) == pytest.approx(
+        in_surface_index, abs=PRINTED_TO_ONE_DECIMAL
+    )
+
+
+@pytest.mark.parametrize("kind", GONCHAROV_KINDS)
+@pytest.mark.parametrize("age", GONCHAROV_AGES)
+def test_index_on_the_axis_of_a_goncharov_lens_has_the_values_of_the_paper(age: int, kind: str) -> None:
+    """The index is the surface index at the front vertex and the highest index at the depth that the paper names."""
+    lens = Goncharov2007Lens(age=age, kind=kind)
+    indices = lens.refractive_indices()
+    front_vertex = np.zeros((1, 3))
+    highest = np.array([[0.0, 0.0, lens.highest_index_depth]])
+    back_vertex = np.array([[0.0, 0.0, lens.thickness]])
+    assert indices[0].index(front_vertex)[0] == pytest.approx(lens.surface_index)
+    assert indices[0].index(highest)[0] == pytest.approx(lens.highest_index, abs=1e-3)
+    if kind == "unbalanced":
+        assert indices[-1].index(back_vertex)[0] > lens.surface_index + 0.01
+    else:
+        assert indices[-1].index(back_vertex)[0] == pytest.approx(lens.surface_index, abs=2e-4)
+
+
+def test_goncharov_lens_has_the_shape_of_table_2() -> None:
+    """Thickness, radii and chamber depth of the lens for the ages 20, 30 and 40."""
+    by_age = {age: Goncharov2007Lens(age=age) for age in GONCHAROV_AGES}
+    assert [by_age[age].thickness for age in GONCHAROV_AGES] == pytest.approx([3.49, 3.69, 3.89])
+    assert [by_age[age].front_radius for age in GONCHAROV_AGES] == pytest.approx([12.28, 11.51, 10.74])
+    assert [by_age[age].back_radius for age in GONCHAROV_AGES] == pytest.approx([-7.87, -7.67, -7.47])
+    assert [by_age[age].paper_chamber_depth for age in GONCHAROV_AGES] == pytest.approx([3.83, 3.61, 3.39])
+    default = Goncharov2007Lens()
+    assert (default.age, default.kind, default.front_k, default.back_k) == (30, "balanced", -1.0, 1.0)
+
+
+def test_atchison_lens_has_the_power_of_its_paper() -> None:
+    """The lens of Atchison (2006) has 23.2 D between an aqueous of 1.3374 and a vitreous of 1.336."""
+    assert lens_power(Atchison2006Lens(), 1.3374, 1.336) == pytest.approx(23.2, abs=0.05)
+
+
+def test_liou_brennan_lens_has_the_power_of_table_a3_15() -> None:
+    """The lens of Liou & Brennan (1997) has the 22.134 D that Atchison & Smith (2023) prints for it."""
+    assert lens_power(LiouBrennan1997Lens(), 1.336, 1.336) == pytest.approx(22.134, abs=2e-3)
+
+
+@pytest.mark.parametrize(
+    "lens",
+    [Goncharov2007Lens(), Goncharov2007Lens(kind="unbalanced"), Atchison2006Lens(), LiouBrennan1997Lens()],
+    ids=["Goncharov balanced", "Goncharov unbalanced", "Atchison", "Liou and Brennan"],
+)
+def test_lens_in_two_parts_has_the_same_index_on_both_sides_of_its_flat_surface(lens: Lens) -> None:
+    """Where the front and the back part join, both give the same index, to the rounding of the printed values.
+
+    The papers print the depth of the flat surface to 0.01 mm, which leaves a step of up to 0.0008 in the index of
+    the unbalanced lens of Goncharov & Dainty (2007) there.
+    """
+    _, flat, _ = lens.own_surfaces()
+    front_part, back_part = lens.refractive_indices()
+    on_the_flat_surface = flat.point + np.array([[0.0, 0.0, 0.0], [1.5, -1.0, 0.0], [-3.0, 2.0, 0.0]])
+    npt.assert_allclose(back_part.index(on_the_flat_surface), front_part.index(on_the_flat_surface), rtol=0, atol=1e-3)
+
+
+def test_simplified_goncharov_lens_has_one_index_and_no_flat_surface() -> None:
+    """The simplified lens has one polynomial for the whole lens."""
+    lens = Goncharov2007Lens(kind="simplified")
+    assert len(lens.own_surfaces()) == 2
+    assert len(lens.refractive_indices()) == 1
+
+
+@pytest.mark.parametrize(
+    "lens",
+    [Goncharov2007Lens(), Goncharov2007Lens(tilt_temporal_deg=4.0, tilt_up_deg=-2.0, decentration_nasal_mm=0.2)],
+    ids=["centered", "tilted and decentered"],
+)
+def test_gradient_index_of_a_lens_is_placed_like_its_surfaces(lens: Lens) -> None:
+    """In the eye the index at the front and at the back vertex of the placed lens is the surface index."""
+    indices = lens.refractive_indices_in_eye(3.54, "right")
+    front, _, back = lens.surfaces_in_eye(3.54, "right")
+    for surface, index in ((front, indices[0]), (back, indices[-1])):
+        if isinstance(surface, PlacedSurface):
+            vertex = surface.rotation @ surface.surface.apex + surface.translation
+        else:
+            vertex = surface.apex
+        assert index.index(vertex[None, :])[0] == pytest.approx(lens.surface_index, abs=2e-4)
+
+
+def test_goncharov_lens_exists_only_for_the_ages_and_kinds_of_the_paper() -> None:
+    """An age or a kind that the paper does not have is rejected."""
+    with pytest.raises(ValueError, match="age"):
+        Goncharov2007Lens(age=25)
+    with pytest.raises(ValueError, match="kind"):
+        Goncharov2007Lens(kind="gradient")
+
+
 def test_ray_outside_the_diameter_of_a_lens_does_not_pass() -> None:
     """A ray that reaches the front of the lens farther from the axis than half its diameter does not pass."""
     lens = Navarro1985Lens(diameter=9.1)
@@ -220,8 +362,11 @@ def test_eye_without_a_lens_has_no_lens_surfaces() -> None:
         ArizonaLens(accommodation=1.0, diameter=8.0),
         LeGrandLens(accommodated=True),
         GullstrandLens(accommodated=True, tilt_temporal_deg=-2.0),
+        Goncharov2007Lens(age=40, kind="unbalanced"),
+        Atchison2006Lens(diameter=9.0),
+        LiouBrennan1997Lens(decentration_superior_mm=0.1),
     ],
-    ids=["conic", "Navarro", "Arizona", "Le Grand", "Gullstrand"],
+    ids=["conic", "Navarro", "Arizona", "Le Grand", "Gullstrand", "Goncharov", "Atchison", "Liou and Brennan"],
 )
 def test_lens_is_saved_and_loaded_with_the_eye_model(lens: Lens) -> None:
     """An eye model that is saved and loaded has an equal lens of the same class."""

@@ -328,9 +328,11 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
 - **Added: the crystalline lens.**
   An eye model can have a lens: `EyeModel(lens=Navarro1985Lens(accommodation=2.0))`. `Navarro1985Lens` and
   `ArizonaLens` change with accommodation in diopters, `LeGrandLens` and `GullstrandLens` are relaxed or accommodated,
-  and `ConicLens` takes the user's own values. Each lens has a tilt, a decentration and a diameter. Its front vertex
-  lies at the anterior chamber depth of the eye, and `eye.lens_surfaces` returns its surfaces in eye coordinates. The
-  default eye has no lens yet.
+  and `ConicLens` takes the user's own values. `Goncharov2007Lens`, `Atchison2006Lens` and `LiouBrennan1997Lens` have a
+  gradient index, which is a refractive index that changes inside the lens. Each lens has a tilt, a decentration and a
+  diameter. Its front vertex lies at the anterior chamber depth of the eye, and `eye.lens_surfaces` returns its
+  surfaces in eye coordinates. The default eye has no lens yet. The docstring of each lens class names the tables or
+  the pages that its values come from.
 
 - **Added: a plane surface.**
   `PlaneSurface(point, facing)` from `pyetsimul.optics.surfaces` defines a plane by a point on the plane and its normal

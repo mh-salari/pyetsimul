@@ -8,7 +8,8 @@ from typing import ClassVar
 import numpy as np
 
 from ..geometry.listings_law import calculate_eye_rotation
-from ..optics.surfaces import ConicSurface, PlacedSurface, Surface
+from ..optics.gradient_index import GradientIndex, PlacedIndex, PolynomialIndex, RefractiveIndex
+from ..optics.surfaces import ConicSurface, PlacedSurface, PlaneSurface, Surface
 from ..types import Vector3D
 from .default_configs import LensDefaults
 
@@ -20,6 +21,14 @@ EYE_SIDES = ("right", "left")
 _OUTWARD_AXIS = np.array([0.0, 0.0, -1.0])
 
 
+def _flat_surface_at(depth: float) -> PlaneSurface:
+    """The flat surface inside a lens, at a depth behind the front vertex, where two gradient indices join.
+
+    The refractive index is the same on both sides of it, so it bends no ray.
+    """
+    return PlaneSurface(np.array([0.0, 0.0, depth]), _OUTWARD_AXIS)
+
+
 # ---------------------------------------------------------------------------
 # The lens type
 # ---------------------------------------------------------------------------
@@ -29,9 +38,10 @@ _OUTWARD_AXIS = np.array([0.0, 0.0, -1.0])
 class Lens(ABC):
     """A crystalline lens.
 
-    A lens is a sequence of surfaces from front to back with one refractive index between each pair of
-    neighboring surfaces. In its own frame the front vertex is at the origin and the axis points along +z, into
-    the eye.
+    A lens is a sequence of surfaces from front to back with a refractive index between each pair of neighboring
+    surfaces. A refractive index is one number, or a ``GradientIndex`` for an index that changes from point to
+    point. In the own frame of the lens the front vertex is at the origin and the axis points along +z, into the
+    eye.
 
     Every lens class has a ``thickness``, the distance between its front and its back vertex in mm, as a field
     or as a property.
@@ -78,20 +88,19 @@ class Lens(ABC):
         """The surfaces of the lens from front to back, in the own frame of the lens."""
 
     @abstractmethod
-    def refractive_indices(self) -> list[float]:
-        """The refractive index behind each surface except the last, from front to back."""
+    def refractive_indices(self) -> list[RefractiveIndex]:
+        """The refractive index behind each surface except the last, from front to back, in the own frame of the lens."""
 
     @property
     def forward_shift(self) -> float:
         """Distance in mm by which accommodation moves the front vertex toward the cornea. It is 0 for a relaxed lens."""
         return 0.0
 
-    def surfaces_in_eye(self, front_vertex_z: float, which_eye: str) -> list[Surface]:
-        """The surfaces of the lens from front to back, in eye-local coordinates.
+    def _pose_in_eye(self, front_vertex_z: float, which_eye: str) -> tuple[np.ndarray | None, np.ndarray]:
+        """The rotation and the translation that take the own frame of the lens to eye-local coordinates.
 
-        The untilted and centered lens has its axis on the z axis of the eye and its front vertex at
-        ``front_vertex_z``. A tilt turns the lens about the midpoint of its axis, by the smallest rotation without
-        a roll. Temporal is +x for the right eye and -x for the left eye.
+        The rotation is None for a lens without tilt. A tilt turns the lens about the midpoint of its axis, by
+        the smallest rotation without a roll. Temporal is +x for the right eye and -x for the left eye.
 
         Raises:
             ValueError: If ``which_eye`` is neither "right" nor "left".
@@ -105,10 +114,8 @@ class Lens(ABC):
             self.decentration_superior_mm,
             front_vertex_z,
         ])
-        surfaces = self.own_surfaces()
         if not (abs(self.tilt_temporal_deg) > 0.0 or abs(self.tilt_up_deg) > 0.0):
-            return [surface.shifted(translation) for surface in surfaces]
-
+            return None, translation
         temporal, up = np.radians(self.tilt_temporal_deg), np.radians(self.tilt_up_deg)
         tilted_axis = np.array([
             temporal_x * np.sin(temporal) * np.cos(up),
@@ -117,7 +124,43 @@ class Lens(ABC):
         ])
         rotation = np.asarray(calculate_eye_rotation(Vector3D(*_OUTWARD_AXIS), Vector3D(*tilted_axis)))
         pivot = np.array([0.0, 0.0, self.thickness / 2.0])
-        return [PlacedSurface(surface, rotation, pivot - rotation @ pivot + translation) for surface in surfaces]
+        return rotation, pivot - rotation @ pivot + translation
+
+    def surfaces_in_eye(self, front_vertex_z: float, which_eye: str) -> list[Surface]:
+        """The surfaces of the lens from front to back, in eye-local coordinates.
+
+        The untilted and centered lens has its axis on the z axis of the eye and its front vertex at
+        ``front_vertex_z``.
+
+        Raises:
+            ValueError: If ``which_eye`` is neither "right" nor "left".
+
+        """
+        rotation, translation = self._pose_in_eye(front_vertex_z, which_eye)
+        if rotation is None:
+            return [surface.shifted(translation) for surface in self.own_surfaces()]
+        return [PlacedSurface(surface, rotation, translation) for surface in self.own_surfaces()]
+
+    def refractive_indices_in_eye(self, front_vertex_z: float, which_eye: str) -> list[RefractiveIndex]:
+        """The refractive index behind each surface of the lens except the last, in eye-local coordinates.
+
+        An index that is one number is the same in every frame. A gradient index is placed in the eye like the
+        surfaces of the lens.
+
+        Raises:
+            ValueError: If ``which_eye`` is neither "right" nor "left".
+
+        """
+        rotation, translation = self._pose_in_eye(front_vertex_z, which_eye)
+
+        def placed(refractive_index: RefractiveIndex) -> RefractiveIndex:
+            if not isinstance(refractive_index, GradientIndex):
+                return refractive_index
+            if rotation is None:
+                return refractive_index.shifted(translation)
+            return PlacedIndex(refractive_index, rotation, translation)
+
+        return [placed(refractive_index) for refractive_index in self.refractive_indices()]
 
     def serialize(self) -> dict:
         """Serialize to dictionary representation: the lens type and every field."""
@@ -482,10 +525,322 @@ class GullstrandLens(Lens):
         return [self.CORTEX_INDEX, self.CORE_INDEX, self.CORTEX_INDEX]
 
 
+# ---------------------------------------------------------------------------
+# Lenses with a gradient index
+# ---------------------------------------------------------------------------
+
+GONCHAROV_AGES = (20, 30, 40)
+GONCHAROV_KINDS = ("unbalanced", "balanced", "simplified")
+
+# Table 2 of Goncharov & Dainty (2007) for the ages 20, 30 and 40: lens thickness, front radius, back radius, and
+# the depth of the aqueous behind a cornea of 0.55 mm.
+_GONCHAROV_SHAPE = {
+    20: (3.49, 12.28, -7.87, 3.28),
+    30: (3.69, 11.51, -7.67, 3.06),
+    40: (3.89, 10.74, -7.47, 2.84),
+}
+_GONCHAROV_CORNEAL_THICKNESS = 0.55
+# Table 3: the index at the lens surface, the rise of the index to its highest value, the conic constants of the
+# front and the back surface, and the depth of the plane of the highest index behind the front vertex.
+# The surface index of the unbalanced lenses is assigned to the ages as section 5.A describes it, falling by 0.004
+# per decade. With these values the lenses have the powers of Table 6 and the eyes the powers of Table 3.
+_GONCHAROV_OPTICS = {
+    (20, "unbalanced"): (1.377, 0.035, -2.8, 2.9, 1.47),
+    (30, "unbalanced"): (1.373, 0.035, -2.9, 2.8, 1.67),
+    (40, "unbalanced"): (1.369, 0.035, -3.0, 2.7, 1.87),
+    (20, "balanced"): (1.376, 0.040, 0.0, 2.0, 1.77),
+    (30, "balanced"): (1.376, 0.040, -1.0, 1.0, 2.00),
+    (40, "balanced"): (1.376, 0.040, -2.0, 0.0, 2.22),
+    (20, "simplified"): (1.362, 0.040, -1.0, 0.5, 1.54),
+    (30, "simplified"): (1.362, 0.040, -1.0, 0.5, 1.68),
+    (40, "simplified"): (1.362, 0.040, -1.0, 0.5, 1.81),
+}
+# Tables 4 and 5: the coefficients n1 to n6 of their Eq. 1. For the unbalanced and the balanced lenses they are
+# followed by n4,2, n5,2 and n6,2 of their Eq. 2, in which n3,2 is 0.
+# The coefficient n5 of the simplified lens for age 20 has the sign that Eq. 9 gives. With it the index on the axis
+# is 1.362 at the back vertex and 1.402 at the plane of the highest index, the values of the caption of Fig. 9.
+_GONCHAROV_COEFFICIENTS = {
+    (20, "unbalanced"): (
+        -0.0017476,
+        0.0000218,
+        0.0429220,
+        -0.0100135,
+        -0.0019289,
+        -0.0000707,
+        -0.0041134,
+        0.0,
+        -0.0003318,
+    ),
+    (30, "unbalanced"): (
+        -0.0015986,
+        0.0000183,
+        0.0367995,
+        -0.0063555,
+        -0.0015967,
+        -0.0000659,
+        -0.003927,
+        0.0,
+        -0.0002636,
+    ),
+    (40, "unbalanced"): (
+        -0.0014833,
+        0.0000157,
+        0.0318609,
+        -0.0042843,
+        -0.0013502,
+        -0.0000629,
+        -0.0037343,
+        0.0,
+        -0.0002151,
+    ),
+    (20, "balanced"): (
+        -0.0019829,
+        0.0000246,
+        0.0486997,
+        -0.0168058,
+        0.0012071,
+        -0.0000246,
+        -0.0082314,
+        -0.0026985,
+        -0.0002212,
+    ),
+    (30, "balanced"): (-0.0017358, 0.0000188, 0.0399587, -0.0099794, 0.0, 0.0, -0.0107824, -0.0018025, -0.0000753),
+    (40, "balanced"): (
+        -0.0015200,
+        0.0000144,
+        0.0326487,
+        -0.0051421,
+        -0.0006203,
+        -0.0000144,
+        -0.0128755,
+        -0.0008624,
+        -0.0000144,
+    ),
+    (20, "simplified"): (-0.0023783, -0.0000110, 0.0584122, -0.0258500, 0.0035000, -0.0002547),
+    (30, "simplified"): (-0.0021490, -0.0000106, 0.0494670, -0.0159580, 0.0001715, 0.0001410),
+    (40, "simplified"): (-0.0019508, -0.0000090, 0.0419020, -0.0085090, -0.0020070, 0.0003663),
+}
+
+
+@dataclass
+class Goncharov2007Lens(Lens):
+    """A gradient-index lens of the wide-field schematic eyes of Goncharov & Dainty (2007).
+
+    The paper gives eyes for the ages 20, 30 and 40, and three lenses for each age. In the unbalanced and the
+    balanced lens the refractive index is a polynomial in a front and a back part, which join at the plane of the
+    highest index, and the surfaces of equal index follow the lens surfaces. Such a lens has that plane as a flat
+    surface between its front and its back surface. The balanced lens has the same index
+    at its front and its back vertex. In the unbalanced lens the index at the back surface is higher than at the
+    front surface. The simplified lens has one polynomial for the whole lens. The lenses do not accommodate.
+
+    The shape of the lens comes from Table 2 of the paper, the surface index, the rise of the index and the conic
+    constants from Table 3, and the coefficients of the index from Tables 4 and 5. The surface index of the
+    unbalanced lens is 1.377, 1.373 and 1.369 for the ages 20, 30 and 40. It follows section 5.A, where this index
+    falls by 0.004 per decade, and the lens powers of Table 6. The coefficient n5 of the simplified lens for age 20
+    is +0.0035000, with the sign that Eq. 9 gives. Goncharov & Dainty (2007) do not give a lens diameter, so the lens
+    uses the default diameter of 9.1 mm from Atchison (2006).
+
+    Attributes:
+        age: Age of the eye in years: 20, 30 or 40.
+        kind: "unbalanced", "balanced" or "simplified".
+
+    Raises:
+        ValueError: If the age or the kind is not one of those in the paper.
+
+    """
+
+    age: int = 30
+    kind: str = "balanced"
+
+    def __post_init__(self) -> None:
+        """Check the age and the kind."""
+        super().__post_init__()
+        if self.age not in GONCHAROV_AGES:
+            raise ValueError(f"age must be one of {GONCHAROV_AGES}, got {self.age}.")
+        if self.kind not in GONCHAROV_KINDS:
+            raise ValueError(f"kind must be one of {GONCHAROV_KINDS}, got {self.kind!r}.")
+
+    @property
+    def lens_type(self) -> str:
+        """The name of this kind of lens."""
+        return "goncharov_2007"
+
+    @property
+    def paper_chamber_depth(self) -> float:
+        """Depth of the front vertex behind the corneal apex in the eye of the paper for this age, in mm."""
+        return _GONCHAROV_CORNEAL_THICKNESS + _GONCHAROV_SHAPE[self.age][3]
+
+    @property
+    def thickness(self) -> float:
+        """Distance between the front and the back vertex in mm."""
+        return _GONCHAROV_SHAPE[self.age][0]
+
+    @property
+    def front_radius(self) -> float:
+        """Radius of curvature of the front surface in mm."""
+        return _GONCHAROV_SHAPE[self.age][1]
+
+    @property
+    def back_radius(self) -> float:
+        """Radius of curvature of the back surface in mm."""
+        return _GONCHAROV_SHAPE[self.age][2]
+
+    @property
+    def front_k(self) -> float:
+        """Conic constant of the front surface."""
+        return _GONCHAROV_OPTICS[self.age, self.kind][2]
+
+    @property
+    def back_k(self) -> float:
+        """Conic constant of the back surface."""
+        return _GONCHAROV_OPTICS[self.age, self.kind][3]
+
+    @property
+    def surface_index(self) -> float:
+        """Refractive index at the front vertex of the lens."""
+        return _GONCHAROV_OPTICS[self.age, self.kind][0]
+
+    @property
+    def highest_index(self) -> float:
+        """The highest refractive index in the lens, on its axis."""
+        surface_index, rise = _GONCHAROV_OPTICS[self.age, self.kind][:2]
+        return surface_index + rise
+
+    @property
+    def highest_index_depth(self) -> float:
+        """Depth behind the front vertex of the plane where the index on the axis is highest, in mm."""
+        return _GONCHAROV_OPTICS[self.age, self.kind][4]
+
+    def own_surfaces(self) -> list[Surface]:
+        """The surfaces of the lens from front to back, in the own frame of the lens.
+
+        The unbalanced and the balanced lens have a flat surface between the front and the back surface, at the
+        plane of the highest index.
+        """
+        front = ConicSurface(np.zeros(3), self.front_radius, self.front_k, diameter=self.diameter)
+        back = ConicSurface(
+            np.array([0.0, 0.0, self.thickness]), self.back_radius, self.back_k, diameter=self.diameter
+        )
+        if self.kind == "simplified":
+            return [front, back]
+        return [front, _flat_surface_at(self.highest_index_depth), back]
+
+    def refractive_indices(self) -> list[RefractiveIndex]:
+        """The gradient index of the lens, or of its front and its back part, in the own frame of the lens."""
+        n1, n2, n3, n4, n5, n6, *back = _GONCHAROV_COEFFICIENTS[self.age, self.kind]
+        front_part = PolynomialIndex(np.zeros(3), (self.surface_index, n3, n4, n5, n6), (n1, n2))
+        if not back:
+            return [front_part]
+        join = np.array([0.0, 0.0, self.highest_index_depth])
+        return [front_part, PolynomialIndex(join, (self.highest_index, 0.0, *back), (n1, n2))]
+
+
+@dataclass
+class Atchison2006Lens(Lens):
+    """The gradient-index lens of the emmetropic eye model of Atchison (2006), for a 25-year-old eye.
+
+    The refractive index rises from 1.371 at the edge to 1.418 in the middle. It is a parabola along the axis in
+    a front part of 1.44 mm and a back part of 2.16 mm, and a parabola across the axis. The values are those of
+    section 2.3.5 of the paper. The lens does not accommodate.
+    """
+
+    # Depth of the front vertex behind the corneal apex in the paper: cornea 0.55 mm and anterior chamber 3.15 mm.
+    PAPER_CHAMBER_DEPTH: ClassVar[float] = 3.70
+    FRONT_RADIUS: ClassVar[float] = 11.48
+    FRONT_K: ClassVar[float] = -5.0
+    BACK_RADIUS: ClassVar[float] = -5.9
+    BACK_K: ClassVar[float] = -2.0
+    FRONT_PART: ClassVar[float] = 1.44
+    BACK_PART: ClassVar[float] = 2.16
+    # The paper's Eqs. 16 and 17: the index of the front part with Z from the front vertex, and of the back part
+    # with Z from the plane where the two parts join.
+    _FRONT_AXIAL: ClassVar[tuple[float, ...]] = (1.371, 0.0652778, -0.0226659, 0.0, 0.0)
+    _BACK_AXIAL: ClassVar[tuple[float, ...]] = (1.418, 0.0, -0.0100737, 0.0, 0.0)
+    _RADIAL: ClassVar[tuple[float, float]] = (-0.0020399, 0.0)
+
+    @property
+    def lens_type(self) -> str:
+        """The name of this kind of lens."""
+        return "atchison_2006"
+
+    @property
+    def thickness(self) -> float:
+        """Distance between the front and the back vertex in mm."""
+        return self.FRONT_PART + self.BACK_PART
+
+    def own_surfaces(self) -> list[Surface]:
+        """The front surface, the flat surface where the two parts join, and the back surface, in the own frame of the lens."""
+        return [
+            ConicSurface(np.zeros(3), self.FRONT_RADIUS, self.FRONT_K, diameter=self.diameter),
+            _flat_surface_at(self.FRONT_PART),
+            ConicSurface(np.array([0.0, 0.0, self.thickness]), self.BACK_RADIUS, self.BACK_K, diameter=self.diameter),
+        ]
+
+    def refractive_indices(self) -> list[RefractiveIndex]:
+        """The gradient index of the front part and of the back part, in the own frame of the lens."""
+        join = np.array([0.0, 0.0, self.FRONT_PART])
+        return [
+            PolynomialIndex(np.zeros(3), self._FRONT_AXIAL, self._RADIAL),
+            PolynomialIndex(join, self._BACK_AXIAL, self._RADIAL),
+        ]
+
+
+@dataclass
+class LiouBrennan1997Lens(Lens):
+    """The gradient-index lens of the model eye of Liou & Brennan (1997).
+
+    The refractive index is a parabola along the axis in a front part of 1.59 mm and a back part of 2.43 mm, and a
+    parabola across the axis. It is 1.368 at the front vertex and 1.407 where the two parts join. The values are
+    those of Tables A3.15 and A3.16 of Atchison & Smith (2023), *Optics of the Human Eye*. The lens does not
+    accommodate.
+    """
+
+    # Depth of the front vertex behind the corneal apex in the paper: cornea 0.50 mm and aqueous 3.16 mm.
+    PAPER_CHAMBER_DEPTH: ClassVar[float] = 3.66
+    FRONT_RADIUS: ClassVar[float] = 12.40
+    FRONT_K: ClassVar[float] = -0.94
+    BACK_RADIUS: ClassVar[float] = -8.10
+    BACK_K: ClassVar[float] = 0.96
+    FRONT_PART: ClassVar[float] = 1.59
+    BACK_PART: ClassVar[float] = 2.43
+    _FRONT_AXIAL: ClassVar[tuple[float, ...]] = (1.368, 0.049057, -0.015427, 0.0, 0.0)
+    _BACK_AXIAL: ClassVar[tuple[float, ...]] = (1.407, 0.0, -0.006605, 0.0, 0.0)
+    _RADIAL: ClassVar[tuple[float, float]] = (-0.001978, 0.0)
+
+    @property
+    def lens_type(self) -> str:
+        """The name of this kind of lens."""
+        return "liou_brennan_1997"
+
+    @property
+    def thickness(self) -> float:
+        """Distance between the front and the back vertex in mm."""
+        return self.FRONT_PART + self.BACK_PART
+
+    def own_surfaces(self) -> list[Surface]:
+        """The front surface, the flat surface where the two parts join, and the back surface, in the own frame of the lens."""
+        return [
+            ConicSurface(np.zeros(3), self.FRONT_RADIUS, self.FRONT_K, diameter=self.diameter),
+            _flat_surface_at(self.FRONT_PART),
+            ConicSurface(np.array([0.0, 0.0, self.thickness]), self.BACK_RADIUS, self.BACK_K, diameter=self.diameter),
+        ]
+
+    def refractive_indices(self) -> list[RefractiveIndex]:
+        """The gradient index of the front part and of the back part, in the own frame of the lens."""
+        join = np.array([0.0, 0.0, self.FRONT_PART])
+        return [
+            PolynomialIndex(np.zeros(3), self._FRONT_AXIAL, self._RADIAL),
+            PolynomialIndex(join, self._BACK_AXIAL, self._RADIAL),
+        ]
+
+
 _LENS_CLASSES: dict[str, type[Lens]] = {
     "conic": ConicLens,
     "navarro_1985": Navarro1985Lens,
     "arizona": ArizonaLens,
     "le_grand": LeGrandLens,
     "gullstrand": GullstrandLens,
+    "goncharov_2007": Goncharov2007Lens,
+    "atchison_2006": Atchison2006Lens,
+    "liou_brennan_1997": LiouBrennan1997Lens,
 }

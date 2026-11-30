@@ -12,11 +12,22 @@ from .eye import Eye
 from .eye_model import EyeModel, get_eye_model, list_eye_models, register_eye_model
 from .eye_tracker import EyeTracker
 from .eyelid import Eyelid
-from .lens import ArizonaLens, ConicLens, GullstrandLens, LeGrandLens, Lens, Navarro1985Lens
+from .lens import (
+    ArizonaLens,
+    Atchison2006Lens,
+    ConicLens,
+    Goncharov2007Lens,
+    GullstrandLens,
+    LeGrandLens,
+    Lens,
+    LiouBrennan1997Lens,
+    Navarro1985Lens,
+)
 from .light import Light
 
 __all__ = [
     "ArizonaLens",
+    "Atchison2006Lens",
     "Camera",
     "ConicCornea",
     "ConicLens",
@@ -26,10 +37,12 @@ __all__ = [
     "EyeModel",
     "EyeTracker",
     "Eyelid",
+    "Goncharov2007Lens",
     "GullstrandLens",
     "LeGrandLens",
     "Lens",
     "Light",
+    "LiouBrennan1997Lens",
     "Navarro1985Lens",
     "SphericalCornea",
     "ToricCornea",
