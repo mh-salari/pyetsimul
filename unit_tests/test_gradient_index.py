@@ -4,7 +4,7 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from pyetsimul.optics.gradient_index import PlacedIndex, PolynomialIndex
+from pyetsimul.optics.gradient_index import PlacedIndex, PolynomialIndex, PowerLawIndex
 from pyetsimul.optics.refraction_batch import GRADIENT_METHODS, Refraction, follow_rays_in_gradient, trace_path
 from pyetsimul.optics.surfaces import ConicSurface, PlaneSurface
 
@@ -82,6 +82,114 @@ def test_placed_index_needs_a_rotation_matrix() -> None:
     """A matrix that stretches is not a rotation."""
     with pytest.raises(ValueError, match="rotation"):
         PlacedIndex(INDEX, 2.0 * np.eye(3), np.zeros(3))
+
+
+# ---------------------------------------------------------------------------
+# The power-law index
+# ---------------------------------------------------------------------------
+
+# The two parts of a lens that is 3.6 mm thick, with the center index 2.2 mm behind the front vertex at ORIGIN. The
+# surfaces of equal index are hyperboloids in the front part and ellipsoids in the back part.
+THICKNESS, FRONT_PART = 3.6, 2.2
+CENTER_INDEX, SURFACE_INDEX, EXPONENT = 1.43, 1.3726, 2.9
+FRONT_RADIUS, FRONT_K = 11.0, -3.1
+BACK_RADIUS, BACK_K = -5.5, -0.6
+BACK_VERTEX = ORIGIN + np.array([0.0, 0.0, THICKNESS])
+FRONT_POWER_LAW = PowerLawIndex(ORIGIN, FRONT_RADIUS, FRONT_K, FRONT_PART, CENTER_INDEX, SURFACE_INDEX, EXPONENT)
+BACK_POWER_LAW = PowerLawIndex(
+    BACK_VERTEX, BACK_RADIUS, BACK_K, FRONT_PART - THICKNESS, CENTER_INDEX, SURFACE_INDEX, EXPONENT
+)
+
+
+def points_in_a_part(part: str, count: int = 40, seed: int = 2) -> np.ndarray:
+    """Points up to 1.5 mm from the axis, between 0.3 mm behind a vertex and the point of the center index."""
+    rng = np.random.default_rng(seed)
+    depth = rng.uniform(0.3, FRONT_PART, count) if part == "front" else rng.uniform(FRONT_PART, THICKNESS - 0.3, count)
+    return ORIGIN + np.column_stack([rng.uniform(-1.5, 1.5, count), rng.uniform(-1.0, 1.0, count), depth])
+
+
+def test_power_law_index_is_the_index_of_navarro_2007() -> None:
+    """The index equals Eq. 9 of Navarro et al. (2007a), which is written with the semiaxes a and b.
+
+    In the paper z is the depth behind the front vertex and w the distance from the axis. A conic with the apex
+    radius R and the conic constant Q has the semiaxes ``a = |R / (1 + Q)|`` and ``b^2 = R^2 / |1 + Q|``, and e is
+    +1 for an ellipse and -1 for a hyperbola.
+    """
+    delta_n = SURFACE_INDEX - CENTER_INDEX
+    back_part = THICKNESS - FRONT_PART
+
+    a, b_squared, e = abs(FRONT_RADIUS / (1.0 + FRONT_K)), FRONT_RADIUS**2 / abs(1.0 + FRONT_K), np.sign(1.0 + FRONT_K)
+    shift = e * a
+    f = (FRONT_PART**2 - 2.0 * FRONT_PART * shift) / a**2
+    x, y, z = (points_in_a_part("front") - ORIGIN).T
+    level = 1.0 - ((z * z - 2.0 * shift * z) / a**2 + e * (x * x + y * y) / b_squared) / f
+    expected = CENTER_INDEX + delta_n * level**EXPONENT
+    npt.assert_allclose(FRONT_POWER_LAW.index(points_in_a_part("front")), expected, rtol=0, atol=1e-14)
+
+    a, b_squared, e = abs(BACK_RADIUS / (1.0 + BACK_K)), BACK_RADIUS**2 / abs(1.0 + BACK_K), np.sign(1.0 + BACK_K)
+    shift = THICKNESS - e * a
+    f = (back_part**2 - 2.0 * back_part * (shift - FRONT_PART)) / a**2
+    x, y, z = (points_in_a_part("back") - ORIGIN).T
+    level = ((z * z - FRONT_PART**2 - 2.0 * shift * (z - FRONT_PART)) / a**2 + e * (x * x + y * y) / b_squared) / f
+    expected = CENTER_INDEX + delta_n * level**EXPONENT
+    npt.assert_allclose(BACK_POWER_LAW.index(points_in_a_part("back")), expected, rtol=0, atol=1e-14)
+
+
+def test_power_law_index_has_the_surface_index_on_its_outermost_surface_and_the_center_index_at_its_center() -> None:
+    """The index is the surface index on the conic through the apex and the center index at the center depth."""
+    rng = np.random.default_rng(3)
+    origins = ORIGIN + np.column_stack([rng.uniform(-3, 3, 20), rng.uniform(-3, 3, 20), np.full(20, -5.0)])
+    along_axis = np.tile([0.0, 0.0, 1.0], (20, 1))
+    center = ORIGIN + np.array([[0.0, 0.0, FRONT_PART]])
+    for power_law, vertex in ((FRONT_POWER_LAW, ORIGIN), (BACK_POWER_LAW, BACK_VERTEX)):
+        outermost = ConicSurface(vertex, power_law.radius, power_law.conic_constant)
+        on_surface, meets = outermost.intersect(origins, along_axis)
+        assert meets.all()
+        npt.assert_allclose(power_law.index(on_surface), SURFACE_INDEX, rtol=0, atol=1e-13)
+        assert power_law.index(center)[0] == pytest.approx(CENTER_INDEX, abs=1e-15)
+
+
+@pytest.mark.parametrize(("power_law", "part"), [(FRONT_POWER_LAW, "front"), (BACK_POWER_LAW, "back")])
+def test_gradient_of_a_power_law_index_is_the_slope_of_the_index(power_law: PowerLawIndex, part: str) -> None:
+    """The gradient equals the change of the index over a small step along each axis."""
+    points = points_in_a_part(part)
+    step = 1e-6
+    numeric = np.column_stack([
+        (power_law.index(points + step * axis) - power_law.index(points - step * axis)) / (2.0 * step)
+        for axis in np.eye(3)
+    ])
+    npt.assert_allclose(power_law.gradient(points), numeric, rtol=0, atol=1e-8)
+
+
+def test_power_law_index_behind_its_center_is_the_center_index() -> None:
+    """Behind the point of the center index the level is below 0, and the index stays the center index."""
+    behind = ORIGIN + np.array([[0.0, 0.0, FRONT_PART + 0.2], [0.3, 0.0, FRONT_PART + 0.4]])
+    npt.assert_allclose(FRONT_POWER_LAW.index(behind), CENTER_INDEX, rtol=0, atol=1e-15)
+    npt.assert_allclose(FRONT_POWER_LAW.gradient(behind), 0.0, atol=1e-15)
+
+
+def test_shifted_power_law_index_is_the_index_moved_by_the_offset() -> None:
+    """A point moved by the offset has, in the shifted index, the value and the gradient of the first point."""
+    offset = np.array([1.0, 2.0, -3.0])
+    points = points_in_a_part("front")
+    shifted = FRONT_POWER_LAW.shifted(offset)
+    npt.assert_allclose(shifted.index(points + offset), FRONT_POWER_LAW.index(points), rtol=0, atol=1e-14)
+    npt.assert_allclose(shifted.gradient(points + offset), FRONT_POWER_LAW.gradient(points), rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize(
+    ("values", "name"),
+    [
+        ((0.0, -3.1, 2.2, 1.43, 1.3726, 2.9), "radius"),
+        ((11.0, -3.1, 0.0, 1.43, 1.3726, 2.9), "center_depth"),
+        ((11.0, -3.1, 2.2, 1.43, 1.3726, 0.5), "exponent"),
+    ],
+    ids=["radius of 0", "center on the outermost surface", "exponent below 1"],
+)
+def test_power_law_index_rejects_values_that_describe_no_index(values: tuple[float, ...], name: str) -> None:
+    """The surfaces of equal index have a radius, the center lies inside them, and the exponent is at least 1."""
+    with pytest.raises(ValueError, match=name):
+        PowerLawIndex(ORIGIN, *values)
 
 
 # ---------------------------------------------------------------------------

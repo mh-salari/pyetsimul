@@ -8,7 +8,7 @@ from typing import ClassVar
 import numpy as np
 
 from ..geometry.listings_law import calculate_eye_rotation
-from ..optics.gradient_index import GradientIndex, PlacedIndex, PolynomialIndex, RefractiveIndex
+from ..optics.gradient_index import GradientIndex, PlacedIndex, PolynomialIndex, PowerLawIndex, RefractiveIndex
 from ..optics.surfaces import ConicSurface, PlacedSurface, PlaneSurface, Surface
 from ..types import Vector3D
 from .default_configs import LensDefaults
@@ -834,6 +834,207 @@ class LiouBrennan1997Lens(Lens):
         ]
 
 
+class PowerLawLens(Lens):
+    """A lens whose refractive index follows a power law in a front and a back part.
+
+    This is the lens of Navarro et al. (2007a). The index rises from ``surface_index`` to
+    ``center_index``, which it has at the point on the axis that lies ``front_part`` behind the front vertex. In
+    each part the surfaces of equal index are conic surfaces with the apex radius of the lens surface of that
+    part and a conic constant of their own, ``front_index_k`` or ``back_index_k``.
+
+    The lens has five surfaces from front to back: the front surface, the outermost surface of equal index of the
+    front part, the surface on which the two parts join, the outermost surface of equal index of the back part,
+    and the back surface. Between a lens surface and the outermost surface of equal index next to it the index is
+    ``surface_index``. This zone has no thickness on the axis. Where the surfaces of equal index have the conic
+    constant of the lens surface, the zone has no thickness anywhere. The two parts join on the conic surface on
+    which their indices are equal.
+
+    A class of this kind has ``front_radius``, ``front_k``, ``back_radius``, ``back_k``, ``thickness``,
+    ``front_part``, ``front_index_k``, ``back_index_k``, ``surface_index``, ``center_index`` and ``exponent``,
+    as fields or as properties.
+
+    Raises:
+        ValueError: If a conic constant of the surfaces of equal index is below the conic constant of the lens
+            surface of that part. The outermost surface of equal index would then lie outside the lens.
+
+    """
+
+    def __post_init__(self) -> None:
+        """Check that the outermost surfaces of equal index lie inside the lens."""
+        super().__post_init__()
+        for part in ("front", "back"):
+            index_k, surface_k = getattr(self, f"{part}_index_k"), getattr(self, f"{part}_k")
+            if not index_k >= surface_k:
+                raise ValueError(f"{part}_index_k must be at least {part}_k ({surface_k}), got {index_k}.")
+
+    def _join_surface(self) -> Surface:
+        """The surface on which the index of the front part equals the index of the back part.
+
+        With r the distance from the axis and u the depth behind the point of the center index, the levels of
+        the two parts differ by ``a r^2 + b u^2 + c u``. The surface on which they are equal is a conic with its
+        apex at the point of the center index, the apex radius ``-c / (2 a)`` and the conic constant
+        ``b / a - 1``, and the plane through that point where a is 0. It is the surface of Eq. 4 of Navarro
+        (2014).
+        """
+        front_part, back_part = self.front_part, self.thickness - self.front_part
+        front_shape, back_shape = 1.0 + self.front_index_k, 1.0 + self.back_index_k
+        front_at_center = front_shape * front_part**2 - 2.0 * self.front_radius * front_part
+        back_at_center = back_shape * back_part**2 + 2.0 * self.back_radius * back_part
+        a = 1.0 / front_at_center - 1.0 / back_at_center
+        b = front_shape / front_at_center - back_shape / back_at_center
+        c = (2.0 * front_shape * front_part - 2.0 * self.front_radius) / front_at_center + (
+            2.0 * back_shape * back_part + 2.0 * self.back_radius
+        ) / back_at_center
+        if not abs(a) > 0.0:
+            return _flat_surface_at(front_part)
+        return ConicSurface(np.array([0.0, 0.0, front_part]), -c / (2.0 * a), b / a - 1.0, diameter=self.diameter)
+
+    def own_surfaces(self) -> list[Surface]:
+        """The five surfaces of the lens from front to back, in the own frame of the lens."""
+        front_vertex, back_vertex = np.zeros(3), np.array([0.0, 0.0, self.thickness])
+        return [
+            ConicSurface(front_vertex, self.front_radius, self.front_k, diameter=self.diameter),
+            ConicSurface(front_vertex, self.front_radius, self.front_index_k, diameter=self.diameter),
+            self._join_surface(),
+            ConicSurface(back_vertex, self.back_radius, self.back_index_k, diameter=self.diameter),
+            ConicSurface(back_vertex, self.back_radius, self.back_k, diameter=self.diameter),
+        ]
+
+    def refractive_indices(self) -> list[RefractiveIndex]:
+        """The index of the front zone, of the front part, of the back part and of the back zone, in the own frame."""
+        front = PowerLawIndex(
+            np.zeros(3),
+            self.front_radius,
+            self.front_index_k,
+            self.front_part,
+            self.center_index,
+            self.surface_index,
+            self.exponent,
+        )
+        back = PowerLawIndex(
+            np.array([0.0, 0.0, self.thickness]),
+            self.back_radius,
+            self.back_index_k,
+            self.front_part - self.thickness,
+            self.center_index,
+            self.surface_index,
+            self.exponent,
+        )
+        return [self.surface_index, front, back, self.surface_index]
+
+
+NAVARRO_2014_AGES = (20.0, 70.0)
+NAVARRO_2014_MAX_ACCOMMODATION = 8.0
+
+
+@dataclass
+class Navarro2014Lens(PowerLawLens):
+    """The gradient-index lens of the eye model of Navarro (2014), which changes with age and accommodation.
+
+    The shape of the lens, the conic constants of its surfaces of equal index and the share of its front part
+    come from Table 2 of the paper. The index at the lens surface, the index at the center and the exponent come
+    from Table 3, and the depth of the aqueous from Table 1. The indices are those for 555 nm, the wavelength
+    for which the paper gives the power of the eye. The paper describes eyes from 20 to 70 years and accommodation
+    up to 8 D.
+
+    Attributes:
+        age: Age of the eye in years, from 20 to 70.
+        accommodation: Accommodation stimulus in diopters, from 0 to 8. 0 is the relaxed lens.
+
+    Raises:
+        ValueError: If the age is not between 20 and 70, or the accommodation is not between 0 and 8.
+
+    """
+
+    age: float = 30.0
+    accommodation: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Check the age and the accommodation."""
+        youngest, oldest = NAVARRO_2014_AGES
+        if not youngest <= self.age <= oldest:
+            raise ValueError(f"age must be between {youngest} and {oldest} years, got {self.age}.")
+        if not 0.0 <= self.accommodation <= NAVARRO_2014_MAX_ACCOMMODATION:
+            raise ValueError(
+                f"accommodation must be between 0 and {NAVARRO_2014_MAX_ACCOMMODATION} diopters, "
+                f"got {self.accommodation}."
+            )
+        super().__post_init__()
+
+    @property
+    def lens_type(self) -> str:
+        """The name of this kind of lens."""
+        return "navarro_2014"
+
+    @property
+    def paper_chamber_depth(self) -> float:
+        """Depth of the front vertex of the relaxed lens behind the corneal apex in the eye of the paper, in mm.
+
+        The cornea of the paper is 0.55 mm thick.
+        """
+        return 0.55 + 3.87 - 0.010 * self.age
+
+    @property
+    def front_radius(self) -> float:
+        """Radius of curvature of the front surface in mm."""
+        return 1.0 / (1.0 / (12.7 - 0.058 * self.age) + 0.0077 * self.accommodation)
+
+    @property
+    def front_k(self) -> float:
+        """Conic constant of the front surface."""
+        return -4.0 - 0.5 * self.accommodation
+
+    @property
+    def back_radius(self) -> float:
+        """Radius of curvature of the back surface in mm."""
+        return -1.0 / (1.0 / (5.9 - 0.013 * self.age) + 0.0043 * self.accommodation)
+
+    @property
+    def back_k(self) -> float:
+        """Conic constant of the back surface."""
+        return -3.0
+
+    @property
+    def thickness(self) -> float:
+        """Distance between the front and the back vertex in mm."""
+        return 2.93 + 0.0236 * self.age + (0.058 - 0.0005 * self.age) * self.accommodation
+
+    @property
+    def front_part(self) -> float:
+        """Depth behind the front vertex of the point on the axis with the center index, in mm."""
+        return 0.6 * self.thickness
+
+    @property
+    def front_index_k(self) -> float:
+        """Conic constant of the surfaces of equal index in the front part."""
+        return -0.1480 * self.age + 1.458e-3 * self.age**2
+
+    @property
+    def back_index_k(self) -> float:
+        """Conic constant of the surfaces of equal index in the back part."""
+        return 0.422 - 0.131 * self.age + 1.295e-3 * self.age**2
+
+    @property
+    def surface_index(self) -> float:
+        """Refractive index at the lens surface."""
+        return 1.3726
+
+    @property
+    def center_index(self) -> float:
+        """Refractive index at the center of the lens, the highest in the lens."""
+        return 1.4264 + 3.55e-4 * self.age - 7.5e-6 * self.age**2
+
+    @property
+    def exponent(self) -> float:
+        """Exponent of the power law by which the index falls from the center to the surface."""
+        return 2.85 + 1.1e-7 * self.age**4
+
+    @property
+    def forward_shift(self) -> float:
+        """Distance in mm by which the front vertex has moved toward the cornea."""
+        return (0.048 - 0.0004 * self.age) * self.accommodation
+
+
 _LENS_CLASSES: dict[str, type[Lens]] = {
     "conic": ConicLens,
     "navarro_1985": Navarro1985Lens,
@@ -843,4 +1044,5 @@ _LENS_CLASSES: dict[str, type[Lens]] = {
     "goncharov_2007": Goncharov2007Lens,
     "atchison_2006": Atchison2006Lens,
     "liou_brennan_1997": LiouBrennan1997Lens,
+    "navarro_2014": Navarro2014Lens,
 }

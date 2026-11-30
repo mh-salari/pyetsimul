@@ -328,12 +328,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
 - **Added: the crystalline lens.**
   An eye model can have a lens: `EyeModel(lens=Navarro1985Lens(accommodation=2.0))`. `Navarro1985Lens` and
   `ArizonaLens` change with accommodation in diopters, `LeGrandLens` and `GullstrandLens` are relaxed or accommodated,
-  and `ConicLens` takes the user's own values. `Goncharov2007Lens`, `Atchison2006Lens` and `LiouBrennan1997Lens` have a
-  gradient index, which is a refractive index that changes inside the lens. Each lens has a tilt, a decentration and a
-  diameter. Its front vertex lies at the anterior chamber depth of the eye, and `eye.lens_surfaces` returns its
-  surfaces in eye coordinates. The default eye has the balanced lens for age 30 of Goncharov & Dainty (2007). Its
-  cornea comes from the same paper. The `et_simul` and `gkaModelEye` eye models have no lens. The camera image does not
-  use the lens. The docstring of each lens class names the tables or the pages that its values come from.
+  and `ConicLens` takes the user's own values. `Goncharov2007Lens`, `Atchison2006Lens`, `LiouBrennan1997Lens` and
+  `Navarro2014Lens` have a gradient index, which is a refractive index that changes inside the lens. `Navarro2014Lens`
+  changes with the age of the eye and with accommodation. Each lens has a tilt, a decentration and a diameter. Its
+  front vertex lies at the anterior chamber depth of the eye, and `eye.lens_surfaces` returns its surfaces in eye
+  coordinates. The default eye has the balanced lens for age 30 of Goncharov & Dainty (2007). Its cornea comes from the
+  same paper. The `et_simul` and `gkaModelEye` eye models have no lens. The camera image does not use the lens. The
+  docstring of each lens class names the tables or the pages that its values come from.
 
 - **Added: a plane surface.**
   `PlaneSurface(point, facing)` from `pyetsimul.optics.surfaces` defines a plane by a point on the plane and its normal
@@ -344,7 +345,8 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   refractive index. Rays follow their curved path through a gradient index to the next surface. The keyword
   `gradient_method` of `trace_path` selects the numerical method for this path. It is `"runge_kutta_nystrom"` by
   default and can be `"classical_runge_kutta"`. `PolynomialIndex` from `pyetsimul.optics.gradient_index` is a
-  polynomial in the axial distance and the radial distance from an axis.
+  polynomial in the axial distance and the radial distance from an axis. `PowerLawIndex` is the index of the lens of
+  Navarro et al. (2007a), which follows a power law between the center of the lens and its surface.
 
 ## [6.0.0] - 2026-11-15
 

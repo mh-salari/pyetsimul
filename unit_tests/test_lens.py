@@ -1,7 +1,8 @@
 """Unit tests for the crystalline lens: the values of each lens model, its power, and its place in the eye."""
 
 import math
-from itertools import starmap
+from dataclasses import dataclass
+from itertools import pairwise, starmap
 
 import numpy as np
 import numpy.testing as npt
@@ -21,9 +22,13 @@ from pyetsimul.core.lens import (
     Lens,
     LiouBrennan1997Lens,
     Navarro1985Lens,
+    Navarro2014Lens,
+    PowerLawLens,
 )
+from pyetsimul.optics import refraction_batch
+from pyetsimul.optics.gradient_index import GradientIndex, RefractiveIndex
 from pyetsimul.optics.refraction_batch import Refraction, trace_path
-from pyetsimul.optics.surfaces import PlacedSurface
+from pyetsimul.optics.surfaces import PlacedSurface, PlaneSurface
 
 # Refractive indices of the aqueous and the vitreous in the eyes that the lenses come from.
 N_AQUEOUS_NAVARRO = 1.3374
@@ -247,14 +252,19 @@ def test_simplified_goncharov_lens_has_one_index_and_no_flat_surface() -> None:
 
 @pytest.mark.parametrize(
     "lens",
-    [Goncharov2007Lens(), Goncharov2007Lens(tilt_temporal_deg=4.0, tilt_up_deg=-2.0, decentration_nasal_mm=0.2)],
-    ids=["centered", "tilted and decentered"],
+    [
+        Goncharov2007Lens(),
+        Goncharov2007Lens(tilt_temporal_deg=4.0, tilt_up_deg=-2.0, decentration_nasal_mm=0.2),
+        Navarro2014Lens(),
+        Navarro2014Lens(tilt_temporal_deg=4.0, tilt_up_deg=-2.0, decentration_nasal_mm=0.2),
+    ],
+    ids=["Goncharov", "Goncharov tilted and decentered", "Navarro 2014", "Navarro 2014 tilted and decentered"],
 )
 def test_gradient_index_of_a_lens_is_placed_like_its_surfaces(lens: Lens) -> None:
     """In the eye the index at the front and at the back vertex of the placed lens is the surface index."""
-    indices = lens.refractive_indices_in_eye(3.54, "right")
-    front, _, back = lens.surfaces_in_eye(3.54, "right")
-    for surface, index in ((front, indices[0]), (back, indices[-1])):
+    indices = [index for index in lens.refractive_indices_in_eye(3.54, "right") if isinstance(index, GradientIndex)]
+    surfaces = lens.surfaces_in_eye(3.54, "right")
+    for surface, index in ((surfaces[0], indices[0]), (surfaces[-1], indices[-1])):
         if isinstance(surface, PlacedSurface):
             vertex = surface.rotation @ surface.surface.apex + surface.translation
         else:
@@ -277,6 +287,231 @@ def test_ray_outside_the_diameter_of_a_lens_does_not_pass() -> None:
     origins = np.array([[4.5, 0.0, -1.0], [4.6, 0.0, -1.0]])
     _, meets = front.intersect(origins, np.tile([0.0, 0.0, 1.0], (2, 1)))
     npt.assert_array_equal(meets, [True, False])
+
+
+# ---------------------------------------------------------------------------
+# The lens with a power-law index
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class OwnPowerLawLens(PowerLawLens):
+    """A power-law lens from given values, for the tests of what every power-law lens does."""
+
+    front_radius: float
+    front_k: float
+    back_radius: float
+    back_k: float
+    thickness: float
+    front_part: float
+    front_index_k: float
+    back_index_k: float
+    surface_index: float
+    center_index: float
+    exponent: float
+
+    @property
+    def lens_type(self) -> str:
+        """The name of this kind of lens."""
+        return "own_power_law"
+
+
+def lens_of_navarro_2007(age: float, front_k: float, back_k: float) -> OwnPowerLawLens:
+    """The relaxed lens of Navarro et al. (2007b), from the expressions of its Table 1.
+
+    Its surfaces of equal index have the conic constants of the lens surfaces.
+    """
+    thickness = 2.93 + 0.0236 * age
+    return OwnPowerLawLens(
+        front_radius=12.7 - 0.058 * age,
+        front_k=front_k,
+        back_radius=-(5.9 - 0.013 * age),
+        back_k=back_k,
+        thickness=thickness,
+        front_part=0.6 * thickness,
+        front_index_k=front_k,
+        back_index_k=back_k,
+        surface_index=1.3709,
+        center_index=1.4181,
+        exponent=2.85 + 1.1e-7 * age**4,
+    )
+
+
+def rays_along_the_axis(heights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Rays parallel to the axis of a lens that start 5 mm in front of it, at the given heights above the axis."""
+    origins = np.column_stack([heights, np.zeros_like(heights), np.full_like(heights, -5.0)])
+    return origins, np.tile([0.0, 0.0, 1.0], (len(heights), 1))
+
+
+def index_values(refractive_index: RefractiveIndex, points: np.ndarray) -> np.ndarray:
+    """The value of a refractive index at each point, for one number and for a gradient index."""
+    if isinstance(refractive_index, GradientIndex):
+        return refractive_index.index(points)
+    return np.full(len(points), refractive_index)
+
+
+# The corners of the ages and the accommodations of Navarro (2014), and its default.
+NAVARRO_2014_LENSES = [
+    Navarro2014Lens(),
+    Navarro2014Lens(age=20.0),
+    Navarro2014Lens(age=20.0, accommodation=8.0),
+    Navarro2014Lens(age=70.0),
+    Navarro2014Lens(age=70.0, accommodation=8.0),
+]
+NAVARRO_2014_IDS = ["age 30", "age 20", "age 20 at 8 D", "age 70", "age 70 at 8 D"]
+
+
+def test_power_law_lens_has_the_powers_of_navarro_2007() -> None:
+    """A ray traced through the lens of Navarro et al. (2007b) gives the powers of its section 4.
+
+    Between an aqueous of 1.3374 and a vitreous of 1.336 the paper prints 22 D for the lens at age 20 with spherical
+    surfaces, 19.8 D with the conic constants -4 and -3 of its Table 1, and a rise of 2.6 D from age 20 to age 60.
+    """
+    with_spheres = lens_power(lens_of_navarro_2007(20.0, 0.0, 0.0), N_AQUEOUS_NAVARRO, N_VITREOUS)
+    at_20 = lens_power(lens_of_navarro_2007(20.0, -4.0, -3.0), N_AQUEOUS_NAVARRO, N_VITREOUS)
+    at_60 = lens_power(lens_of_navarro_2007(60.0, -4.0, -3.0), N_AQUEOUS_NAVARRO, N_VITREOUS)
+    assert with_spheres == pytest.approx(22.0, abs=PRINTED_TO_ONE_DECIMAL)
+    assert at_20 == pytest.approx(19.8, abs=PRINTED_TO_ONE_DECIMAL)
+    assert at_60 - at_20 == pytest.approx(2.6, abs=PRINTED_TO_ONE_DECIMAL)
+
+
+@pytest.mark.parametrize(
+    ("age", "front_radius", "back_radius", "printed_power"),
+    [(7.0, 7.6063, -5.7800, 25.8), (82.0, 12.5439, -8.1460, 16.6)],
+    ids=["age 7", "age 82"],
+)
+def test_power_law_lens_outside_the_eye_has_the_powers_of_navarro_2007(
+    age: float, front_radius: float, back_radius: float, printed_power: float
+) -> None:
+    """A ray traced through the lens of Navarro et al. (2007a) gives the powers of its section 4.C.
+
+    The lens lies in a medium of 1.336 and has spherical surfaces with the radii of Table 1 of the paper. The paper
+    prints 25.8 D for the youngest lens, of 7 years, and 16.6 D for the oldest, of 82 years.
+    """
+    thickness = 4.87 + 3.26e-3 * age
+    lens = OwnPowerLawLens(
+        front_radius=front_radius,
+        front_k=0.0,
+        back_radius=back_radius,
+        back_k=0.0,
+        thickness=thickness,
+        front_part=0.6 * thickness,
+        front_index_k=0.0,
+        back_index_k=0.0,
+        surface_index=1.3709,
+        center_index=1.4181,
+        exponent=2.85 + 1.1e-7 * age**4,
+        diameter=8.0,
+    )
+    assert lens_power(lens, N_VITREOUS, N_VITREOUS) == pytest.approx(printed_power, abs=0.05)
+
+
+def test_navarro_2014_lens_has_the_values_of_its_tables() -> None:
+    """The lens for age 30 without accommodation and for age 20 at 8 D, from the expressions of Tables 1 to 3."""
+    lens = Navarro2014Lens()
+    assert (lens.age, lens.accommodation) == (30.0, 0.0)
+    assert (lens.front_radius, lens.front_k) == pytest.approx((10.96, -4.0))
+    assert (lens.back_radius, lens.back_k) == pytest.approx((-5.51, -3.0))
+    assert (lens.thickness, lens.front_part) == pytest.approx((3.638, 2.1828))
+    assert (lens.front_index_k, lens.back_index_k) == pytest.approx((-3.1278, -2.3425))
+    assert (lens.surface_index, lens.center_index, lens.exponent) == pytest.approx((1.3726, 1.4303, 2.9391))
+    assert lens.paper_chamber_depth == pytest.approx(4.12)
+    assert lens.forward_shift == pytest.approx(0.0)
+
+    accommodated = Navarro2014Lens(age=20.0, accommodation=8.0)
+    assert accommodated.front_radius == pytest.approx(1.0 / (1.0 / 11.54 + 0.0616))
+    assert accommodated.back_radius == pytest.approx(-1.0 / (1.0 / 5.64 + 0.0344))
+    assert accommodated.front_k == pytest.approx(-8.0)
+    assert accommodated.thickness == pytest.approx(3.786)
+    assert accommodated.forward_shift == pytest.approx(0.32)
+
+
+@pytest.mark.parametrize("lens", NAVARRO_2014_LENSES, ids=NAVARRO_2014_IDS)
+def test_index_of_a_power_law_lens_is_the_same_on_both_sides_of_its_inner_surfaces(lens: Lens) -> None:
+    """On each of the three inner surfaces the index in front of the surface equals the index behind it."""
+    surfaces, indices = lens.own_surfaces(), lens.refractive_indices()
+    origins, directions = rays_along_the_axis(np.linspace(0.0, 4.0, 9))
+    for position in (1, 2, 3):
+        on_surface, meets = surfaces[position].intersect(origins, directions)
+        assert meets.all()
+        in_front = index_values(indices[position - 1], on_surface)
+        behind = index_values(indices[position], on_surface)
+        npt.assert_allclose(behind, in_front, rtol=0, atol=1e-13)
+
+
+@pytest.mark.parametrize("lens", NAVARRO_2014_LENSES, ids=NAVARRO_2014_IDS)
+def test_surfaces_of_the_navarro_2014_lens_lie_in_order_from_front_to_back(lens: Lens) -> None:
+    """Within the diameter no surface lies in front of the one before it, and the join lies between its neighbors."""
+    origins, directions = rays_along_the_axis(np.linspace(0.0, lens.diameter / 2.0, 30))
+    depths = []
+    for surface in lens.own_surfaces():
+        on_surface, meets = surface.intersect(origins, directions)
+        assert meets.all()
+        depths.append(on_surface[:, 2])
+    for nearer, farther in pairwise(depths):
+        assert (farther - nearer >= -1e-12).all()
+    assert (depths[2] - depths[1] > 0.0).all()
+    assert (depths[3] - depths[2] > 0.0).all()
+
+
+def test_ray_on_the_axis_and_rays_near_it_pass_a_power_law_lens() -> None:
+    """The zones of the surface index have no thickness on the axis, and a ray there passes all five surfaces."""
+    lens = Navarro2014Lens()
+    heights = np.array([0.0, 1e-9, 1e-6, 1e-3])
+    path = list(starmap(Refraction, zip(lens.own_surfaces(), [*lens.refractive_indices(), 1.3374], strict=True)))
+    _, directions, passes = trace_path(*rays_along_the_axis(heights), path, 1.3374)
+    assert passes.all()
+    npt.assert_allclose(directions[0], [0.0, 0.0, 1.0], rtol=0, atol=1e-15)
+    slopes = directions[1:, 0] / directions[1:, 2] / heights[1:]
+    npt.assert_allclose(slopes, slopes[-1], rtol=1e-6)
+
+
+def test_ray_through_the_navarro_2014_lens_does_not_depend_on_the_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With steps that are 8 times shorter a ray through the lens for age 70 ends at the same point.
+
+    The index of this lens changes fastest of all the lenses, in a thin layer at its surface.
+    """
+    lens = Navarro2014Lens(age=70.0)
+    path = list(starmap(Refraction, zip(lens.own_surfaces(), [*lens.refractive_indices(), 1.3374], strict=True)))
+    rays = rays_along_the_axis(np.linspace(-4.0, 4.0, 17))
+    points, directions, passes = trace_path(*rays, path, 1.3374)
+    monkeypatch.setattr(refraction_batch, "_GRADIENT_STEP", refraction_batch._GRADIENT_STEP / 8.0)
+    fine_points, fine_directions, fine_passes = trace_path(*rays, path, 1.3374)
+    assert passes.all()
+    assert fine_passes.all()
+    npt.assert_allclose(points, fine_points, rtol=0, atol=1e-7)
+    npt.assert_allclose(directions, fine_directions, rtol=0, atol=1e-7)
+
+
+def test_symmetric_power_law_lens_joins_on_the_plane_through_its_center() -> None:
+    """Where the back part mirrors the front part the two parts join on a plane, and the power changes smoothly."""
+    symmetric = OwnPowerLawLens(8.0, -1.0, -8.0, -1.0, 4.0, 2.0, -0.5, -0.5, 1.37, 1.42, 3.0)
+    join = symmetric.own_surfaces()[2]
+    assert isinstance(join, PlaneSurface)
+    npt.assert_allclose(join.point, [0.0, 0.0, 2.0], rtol=0, atol=1e-15)
+    nearly_symmetric = OwnPowerLawLens(8.0, -1.0, -8.0 * (1.0 + 1e-6), -1.0, 4.0, 2.0, -0.5, -0.5, 1.37, 1.42, 3.0)
+    assert lens_power(nearly_symmetric, 1.336, 1.336) == pytest.approx(lens_power(symmetric, 1.336, 1.336), abs=1e-4)
+
+
+def test_navarro_2014_lens_exists_only_for_the_ages_and_the_accommodations_of_the_paper() -> None:
+    """The paper describes eyes from 20 to 70 years and accommodation up to 8 D."""
+    for age in (19.0, 71.0, float("nan")):
+        with pytest.raises(ValueError, match="age"):
+            Navarro2014Lens(age=age)
+    for accommodation in (-1.0, 8.5):
+        with pytest.raises(ValueError, match="accommodation"):
+            Navarro2014Lens(accommodation=accommodation)
+
+
+@pytest.mark.parametrize(
+    ("index_k", "name"), [((-2.0, -0.5), "front_index_k"), ((-0.5, -2.0), "back_index_k")], ids=["front", "back"]
+)
+def test_power_law_lens_rejects_surfaces_of_equal_index_outside_the_lens(
+    index_k: tuple[float, float], name: str
+) -> None:
+    """A conic constant of the surfaces of equal index below that of the lens surface puts them outside the lens."""
+    with pytest.raises(ValueError, match=name):
+        OwnPowerLawLens(8.0, -1.0, -8.0, -1.0, 4.0, 2.0, *index_k, 1.37, 1.42, 3.0)
 
 
 # ---------------------------------------------------------------------------
@@ -377,8 +612,19 @@ def test_eye_models_of_other_simulators_have_no_lens(name: str) -> None:
         Goncharov2007Lens(age=40, kind="unbalanced"),
         Atchison2006Lens(diameter=9.0),
         LiouBrennan1997Lens(decentration_superior_mm=0.1),
+        Navarro2014Lens(age=45.0, accommodation=2.0, tilt_up_deg=1.0),
     ],
-    ids=["conic", "Navarro", "Arizona", "Le Grand", "Gullstrand", "Goncharov", "Atchison", "Liou and Brennan"],
+    ids=[
+        "conic",
+        "Navarro",
+        "Arizona",
+        "Le Grand",
+        "Gullstrand",
+        "Goncharov",
+        "Atchison",
+        "Liou and Brennan",
+        "Navarro 2014",
+    ],
 )
 def test_lens_is_saved_and_loaded_with_the_eye_model(lens: Lens) -> None:
     """An eye model that is saved and loaded has an equal lens of the same class."""

@@ -22,6 +22,7 @@ from .lens import (
     Lens,
     LiouBrennan1997Lens,
     Navarro1985Lens,
+    Navarro2014Lens,
 )
 from .light import Light
 
@@ -44,6 +45,7 @@ __all__ = [
     "Light",
     "LiouBrennan1997Lens",
     "Navarro1985Lens",
+    "Navarro2014Lens",
     "SphericalCornea",
     "ToricCornea",
     "create_cornea",
