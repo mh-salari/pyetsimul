@@ -322,6 +322,8 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `ConicSurface(apex, radius, k)` takes the apex, and a ray meets only the branch through the apex. A negative
   radius gives a surface that curves the other way. Every surface also has `shifted(offset)`, which returns it moved
   by an offset.
+  `ConicSurface` also takes a `diameter` in mm, which limits the surface to a circular region around its axis. A ray
+  outside this region does not intersect the surface.
 
 ## [6.0.0] - 2026-11-15
 

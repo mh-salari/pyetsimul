@@ -274,6 +274,43 @@ def test_point_along_of_an_open_conic_is_on_the_branch_through_the_apex(radius: 
         npt.assert_allclose(surface.normal_one(one_point), surface.normal(point[None, :])[0], rtol=0, atol=1e-12)
 
 
+def test_ray_outside_the_diameter_of_a_conic_does_not_intersect_it() -> None:
+    """A ray within the diameter of a surface intersects it, and a ray outside the diameter does not."""
+    front_of_a_lens = ConicSurface(np.zeros(3), 10.2, -3.1316, diameter=9.1)
+    origins = np.array([[4.0, 0.0, -3.0], [5.0, 0.0, -3.0]])
+    points, meets = front_of_a_lens.intersect(origins, np.tile([0.0, 0.0, 1.0], (2, 1)))
+    npt.assert_array_equal(meets, [True, False])
+    npt.assert_allclose(points[0, 2], sag(10.2, -3.1316, np.array([4.0]))[0], rtol=0, atol=1e-11)
+
+    toward_the_edge = np.array([[4.0, 0.0, -10.0], [5.5, 0.0, -10.0]])
+    _, found = front_of_a_lens.point_along(toward_the_edge)
+    npt.assert_array_equal(found, [True, False])
+    assert front_of_a_lens.point_along_one((5.5, 0.0, -10.0)) is None
+
+
+def test_ellipsoid_with_a_diameter_is_only_the_cap_around_its_apex() -> None:
+    """A ray that reaches the far half of an ellipsoid first passes it and meets the cap around the apex."""
+    radius, k, thickness = -7.67, 2.8, 3.69  # the back of a lens whose front vertex is at z = 0
+    apex = np.array([0.0, 0.0, thickness])
+    origin = np.array([[3.5, 0.0, 0.4]])
+    into_the_eye = np.array([[0.0, 0.0, 1.0]])
+    on_the_cap = thickness + sag(radius, k, np.array([3.5]))[0]
+
+    far_half, meets = ConicSurface(apex, radius, k).intersect(origin, into_the_eye)
+    assert meets[0]
+    assert far_half[0, 2] < on_the_cap - 0.5
+
+    cap, meets = ConicSurface(apex, radius, k, diameter=9.1).intersect(origin, into_the_eye)
+    assert meets[0]
+    npt.assert_allclose(cap[0], [3.5, 0.0, on_the_cap], rtol=0, atol=1e-11)
+
+
+def test_conic_needs_a_diameter_above_0() -> None:
+    """A diameter of 0 leaves no surface."""
+    with pytest.raises(ValueError, match="diameter"):
+        ConicSurface(np.zeros(3), 7.8, -0.25, diameter=0.0)
+
+
 def test_conic_needs_a_radius() -> None:
     """A radius of 0 describes no surface."""
     with pytest.raises(ValueError, match="radius"):

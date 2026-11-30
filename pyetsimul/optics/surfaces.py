@@ -186,12 +186,15 @@ class ConicSurface(Surface):
         axx: Coefficient of x^2.
         ayy: Coefficient of y^2.
         axy: Coefficient of x y.
+        diameter: Diameter of the surface in mm, measured across its axis, or None for a surface without a
+            boundary. A ray that reaches the surface outside this diameter does not intersect it. An ellipsoid
+            with a diameter is also limited to the cap between its apex and its widest point.
         center: The point that ``point_along`` takes its directions from. For k above -1 it is the center of the
             ellipsoid, ``R / (1 + k)`` from the apex. A paraboloid and a hyperboloid have no such center, and for
             them it is the center of curvature at the apex, R from the apex.
 
     Raises:
-        ValueError: If the radius is 0 or not finite.
+        ValueError: If the radius is 0 or not finite, or the diameter is not above 0.
 
     """
 
@@ -201,6 +204,7 @@ class ConicSurface(Surface):
     axx: float = 1.0
     ayy: float = 1.0
     axy: float = 0.0
+    diameter: float | None = None
     center: np.ndarray = field(init=False)
     _apex_xyz: Triple = field(init=False, repr=False)
     # Distance from the apex to ``center`` along z, with the sign of the radius.
@@ -210,6 +214,8 @@ class ConicSurface(Surface):
         """Check the radius, and store the apex as an array and as plain numbers, and the center."""
         if not (math.isfinite(self.radius) and abs(self.radius) > 0.0):
             raise ValueError(f"radius must be a finite number other than 0, got {self.radius}.")
+        if self.diameter is not None and not self.diameter > 0.0:
+            raise ValueError(f"diameter must be above 0 mm, got {self.diameter}.")
         apex = np.asarray(self.apex, dtype=float)
         one_plus_k = 1.0 + self.conic_constant
         center_depth = self.radius / one_plus_k if one_plus_k > 0.0 else self.radius
@@ -255,16 +261,35 @@ class ConicSurface(Surface):
             2.0 * (1.0 + self.conic_constant) * oz - 2.0 * self.radius,
         )
 
-    def _on_apex_branch(self, z):  # noqa: ANN001, ANN202
-        """Whether a point of the equation lies on the branch through the apex. ``z`` is measured from the apex.
+    def _is_on_surface(self, x, y, z):  # noqa: ANN001, ANN202
+        """Whether a point that solves the equation belongs to the surface. ``(x, y, z)`` is measured from the apex.
 
-        The two branches of a hyperboloid lie on either side of the plane ``z = R / (1 + k)``. An ellipsoid and
-        a paraboloid have one branch. ``z`` is a number, or an array with one value for each point.
+        A hyperboloid has two branches, on either side of the plane ``z = R / (1 + k)``, and only the branch
+        through the apex is the surface. A surface with a diameter is limited to the points within half the
+        diameter of its axis, and an ellipsoid with a diameter is also limited to the cap between its apex and
+        its widest point, which lies in the plane ``z = R / (1 + k)``. Each argument is an array with one value
+        for each point.
         """
         one_plus_k = 1.0 + self.conic_constant
-        if one_plus_k >= 0.0:
-            return np.ones(np.shape(z), dtype=bool)
-        return (z - self.radius / one_plus_k) * self.radius > 0.0
+        belongs = np.ones(np.shape(z), dtype=bool)
+        if one_plus_k < 0.0:
+            belongs &= (z - self.radius / one_plus_k) * self.radius > 0.0
+        if self.diameter is not None:
+            if one_plus_k > 0.0:
+                belongs &= (z - self.radius / one_plus_k) * self.radius <= 0.0
+            belongs &= x * x + y * y <= 0.25 * self.diameter * self.diameter
+        return belongs
+
+    def _is_on_surface_one(self, x: float, y: float, z: float) -> bool:
+        """Whether one point that solves the equation belongs to the surface, in plain numbers."""
+        one_plus_k = 1.0 + self.conic_constant
+        if one_plus_k < 0.0 and not (z - self.radius / one_plus_k) * self.radius > 0.0:
+            return False
+        if self.diameter is None:
+            return True
+        if one_plus_k > 0.0 and not (z - self.radius / one_plus_k) * self.radius <= 0.0:
+            return False
+        return x * x + y * y <= 0.25 * self.diameter * self.diameter
 
     @staticmethod
     def _ray_parameters(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -283,17 +308,27 @@ class ConicSurface(Surface):
         t2 = np.where(is_linear, linear, (-b + root) / two_a)
         return np.minimum(t1, t2), np.maximum(t1, t2), has_solution
 
-    def _first_crossing(
-        self, oz: np.ndarray, dz: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray, min_t: float
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """The parameter t of the first crossing of each ray with the branch through the apex.
+    def _first_crossing(self, origin: tuple, direction: tuple, min_t: float) -> tuple[np.ndarray, np.ndarray]:
+        """The parameter t of the first crossing of each ray with the surface.
 
-        A crossing counts when its t is at least ``min_t``. Returns t, and an array that is True for the rays
-        that have such a crossing.
+        ``origin`` holds the three coordinates of the ray origins measured from the apex, and ``direction`` the
+        three components of the ray directions, each as an array with one value for each ray. A crossing counts
+        when its t is at least ``min_t``. Returns t, and an array that is True for the rays that have such a
+        crossing.
         """
-        nearer, farther, has_solution = self._ray_parameters(a, b, c)
-        nearer_counts = has_solution & (nearer >= min_t) & self._on_apex_branch(oz + nearer * dz)
-        farther_counts = has_solution & (farther >= min_t) & self._on_apex_branch(oz + farther * dz)
+        ox, oy, oz = origin
+        dx, dy, dz = direction
+        nearer, farther, has_solution = self._ray_parameters(*self._coefficients(ox, oy, oz, dx, dy, dz))
+        nearer_counts = (
+            has_solution
+            & (nearer >= min_t)
+            & self._is_on_surface(ox + nearer * dx, oy + nearer * dy, oz + nearer * dz)
+        )
+        farther_counts = (
+            has_solution
+            & (farther >= min_t)
+            & self._is_on_surface(ox + farther * dx, oy + farther * dy, oz + farther * dz)
+        )
         return np.where(nearer_counts, nearer, farther), nearer_counts | farther_counts
 
     def intersect(self, origins: np.ndarray, directions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -302,11 +337,10 @@ class ConicSurface(Surface):
         Returns the points, and an array that is True for the rays that meet the conic.
         """
         d = unit_rows(directions)
-        oz = origins[:, 2] - self.apex[2]
-        a, b, c = self._coefficients(
-            origins[:, 0] - self.apex[0], origins[:, 1] - self.apex[1], oz, d[:, 0], d[:, 1], d[:, 2]
+        from_apex = origins - self.apex
+        t, meets = self._first_crossing(
+            (from_apex[:, 0], from_apex[:, 1], from_apex[:, 2]), (d[:, 0], d[:, 1], d[:, 2]), 0.0
         )
-        t, meets = self._first_crossing(oz, d[:, 2], a, b, c, 0.0)
         return origins + t[:, None] * d, meets
 
     def normal(self, points: np.ndarray) -> np.ndarray:
@@ -331,9 +365,10 @@ class ConicSurface(Surface):
         Returns the points, and an array that is True where the direction meets the conic.
         """
         d = unit_rows(directions)
-        oz = np.full(d.shape[0], self._center_depth)
-        a, b, c = self._coefficients(0.0, 0.0, oz, d[:, 0], d[:, 1], d[:, 2])
-        t, meets = self._first_crossing(oz, d[:, 2], a, b, c, _MIN_RAY_PARAMETER)
+        zeros = np.zeros(d.shape[0])
+        t, meets = self._first_crossing(
+            (zeros, zeros, zeros + self._center_depth), (d[:, 0], d[:, 1], d[:, 2]), _MIN_RAY_PARAMETER
+        )
         return self.center + t[:, None] * d, meets
 
     def normal_one(self, point: Triple) -> Triple:
@@ -369,7 +404,7 @@ class ConicSurface(Surface):
             solutions = tuple(sorted(((-b - root) / (2.0 * a), (-b + root) / (2.0 * a))))
         ax, ay, az = self._apex_xyz
         for t in solutions:
-            if t >= _MIN_RAY_PARAMETER and self._on_apex_branch(oz + t * dz):
+            if t >= _MIN_RAY_PARAMETER and self._is_on_surface_one(t * dx, t * dy, oz + t * dz):
                 return ax + t * dx, ay + t * dy, az + oz + t * dz
         return None
 
