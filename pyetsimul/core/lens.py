@@ -29,6 +29,33 @@ def _flat_surface_at(depth: float) -> PlaneSurface:
     return PlaneSurface(np.array([0.0, 0.0, depth]), _OUTWARD_AXIS)
 
 
+def _check_own_shape(front_radius: float, back_radius: float, thickness: float) -> None:
+    """Check the shape of a lens from the user's own values.
+
+    Raises:
+        ValueError: If the front radius is not above 0, the back radius is not below 0, or the thickness is not
+            above 0.
+
+    """
+    if not front_radius > 0.0:
+        raise ValueError(f"front_radius must be above 0 mm, got {front_radius}.")
+    if not back_radius < 0.0:
+        raise ValueError(f"back_radius must be below 0 mm, got {back_radius}.")
+    if not thickness > 0.0:
+        raise ValueError(f"thickness must be above 0 mm, got {thickness}.")
+
+
+def _check_own_index(name: str, value: float) -> None:
+    """Check a refractive index from the user's own values.
+
+    Raises:
+        ValueError: If the index is below 1.
+
+    """
+    if not value >= VACUUM_REFRACTIVE_INDEX:
+        raise ValueError(f"{name} must be at least 1, got {value}.")
+
+
 # ---------------------------------------------------------------------------
 # The lens type
 # ---------------------------------------------------------------------------
@@ -202,7 +229,7 @@ class TwoSurfaceLens(Lens):
 
 
 @dataclass
-class ConicLens(TwoSurfaceLens):
+class CustomConicLens(TwoSurfaceLens):
     """A lens with two conic surfaces and one refractive index, from the user's own values.
 
     Attributes:
@@ -229,19 +256,13 @@ class ConicLens(TwoSurfaceLens):
     def __post_init__(self) -> None:
         """Check the values of the lens."""
         super().__post_init__()
-        if not self.front_radius > 0.0:
-            raise ValueError(f"front_radius must be above 0 mm, got {self.front_radius}.")
-        if not self.back_radius < 0.0:
-            raise ValueError(f"back_radius must be below 0 mm, got {self.back_radius}.")
-        if not self.thickness > 0.0:
-            raise ValueError(f"thickness must be above 0 mm, got {self.thickness}.")
-        if not self.refractive_index >= VACUUM_REFRACTIVE_INDEX:
-            raise ValueError(f"refractive_index must be at least 1, got {self.refractive_index}.")
+        _check_own_shape(self.front_radius, self.back_radius, self.thickness)
+        _check_own_index("refractive_index", self.refractive_index)
 
     @property
     def lens_type(self) -> str:
         """The name of this kind of lens."""
-        return "conic"
+        return "custom_conic"
 
 
 @dataclass
@@ -529,6 +550,40 @@ class GullstrandLens(Lens):
 # Lenses with a gradient index
 # ---------------------------------------------------------------------------
 
+
+class PolynomialLens(Lens):
+    """A lens whose refractive index is a polynomial, in one part or in a front and a back part.
+
+    In each part the index is ``a0 + a1 z + a2 z^2 + a3 z^3 + a4 z^4 + b1 r^2 + b2 r^4``, with r the distance from
+    the axis of the lens. In the front part z is the depth behind the front vertex. A lens with a back part has a
+    flat surface ``join_depth`` behind the front vertex, and in the back part z is the depth behind that surface.
+    The lenses of Goncharov & Dainty (2007), Atchison (2006) and Liou & Brennan (1997) have this form.
+
+    A class of this kind has ``front_radius``, ``front_k``, ``back_radius``, ``back_k``, ``thickness``,
+    ``front_axial`` (a0 to a4), ``front_radial`` (b1 and b2), ``join_depth``, ``back_axial`` and ``back_radial``,
+    as fields or as properties. ``join_depth``, ``back_axial`` and ``back_radial`` are None for a lens with one
+    part.
+    """
+
+    def own_surfaces(self) -> list[Surface]:
+        """The front surface, the flat surface where a back part starts, and the back surface, in the own frame."""
+        front = ConicSurface(np.zeros(3), self.front_radius, self.front_k, diameter=self.diameter)
+        back = ConicSurface(
+            np.array([0.0, 0.0, self.thickness]), self.back_radius, self.back_k, diameter=self.diameter
+        )
+        if self.join_depth is None:
+            return [front, back]
+        return [front, _flat_surface_at(self.join_depth), back]
+
+    def refractive_indices(self) -> list[RefractiveIndex]:
+        """The gradient index of each part of the lens, in the own frame of the lens."""
+        front_part = PolynomialIndex(np.zeros(3), self.front_axial, self.front_radial)
+        if self.join_depth is None:
+            return [front_part]
+        join = np.array([0.0, 0.0, self.join_depth])
+        return [front_part, PolynomialIndex(join, self.back_axial, self.back_radial)]
+
+
 GONCHAROV_AGES = (20, 30, 40)
 GONCHAROV_KINDS = ("unbalanced", "balanced", "simplified")
 
@@ -623,7 +678,7 @@ _GONCHAROV_COEFFICIENTS = {
 
 
 @dataclass
-class Goncharov2007Lens(Lens):
+class Goncharov2007Lens(PolynomialLens):
     """A gradient-index lens of the wide-field schematic eyes of Goncharov & Dainty (2007).
 
     The paper gives eyes for the ages 20, 30 and 40, and three lenses for each age. In the unbalanced and the
@@ -711,32 +766,44 @@ class Goncharov2007Lens(Lens):
         """Depth behind the front vertex of the plane where the index on the axis is highest, in mm."""
         return _GONCHAROV_OPTICS[self.age, self.kind][4]
 
-    def own_surfaces(self) -> list[Surface]:
-        """The surfaces of the lens from front to back, in the own frame of the lens.
+    @property
+    def _coefficients(self) -> tuple[float, ...]:
+        """The coefficients n1 to n6 of Eq. 1, followed by n4,2, n5,2 and n6,2 of Eq. 2 for a lens with two parts."""
+        return _GONCHAROV_COEFFICIENTS[self.age, self.kind]
 
-        The unbalanced and the balanced lens have a flat surface between the front and the back surface, at the
-        plane of the highest index.
-        """
-        front = ConicSurface(np.zeros(3), self.front_radius, self.front_k, diameter=self.diameter)
-        back = ConicSurface(
-            np.array([0.0, 0.0, self.thickness]), self.back_radius, self.back_k, diameter=self.diameter
-        )
+    @property
+    def front_axial(self) -> tuple[float, ...]:
+        """The axial coefficients a0 to a4 of the front part, or of the whole simplified lens."""
+        _, _, n3, n4, n5, n6, *_ = self._coefficients
+        return (self.surface_index, n3, n4, n5, n6)
+
+    @property
+    def front_radial(self) -> tuple[float, float]:
+        """The radial coefficients b1 and b2 of the front part, or of the whole simplified lens."""
+        n1, n2, *_ = self._coefficients
+        return (n1, n2)
+
+    @property
+    def join_depth(self) -> float | None:
+        """Depth of the plane of the highest index behind the front vertex in mm, or None for the simplified lens."""
+        return None if self.kind == "simplified" else self.highest_index_depth
+
+    @property
+    def back_axial(self) -> tuple[float, ...] | None:
+        """The axial coefficients a0 to a4 of the back part, or None for the simplified lens."""
         if self.kind == "simplified":
-            return [front, back]
-        return [front, _flat_surface_at(self.highest_index_depth), back]
+            return None
+        *_, n42, n52, n62 = self._coefficients
+        return (self.highest_index, 0.0, n42, n52, n62)
 
-    def refractive_indices(self) -> list[RefractiveIndex]:
-        """The gradient index of the lens, or of its front and its back part, in the own frame of the lens."""
-        n1, n2, n3, n4, n5, n6, *back = _GONCHAROV_COEFFICIENTS[self.age, self.kind]
-        front_part = PolynomialIndex(np.zeros(3), (self.surface_index, n3, n4, n5, n6), (n1, n2))
-        if not back:
-            return [front_part]
-        join = np.array([0.0, 0.0, self.highest_index_depth])
-        return [front_part, PolynomialIndex(join, (self.highest_index, 0.0, *back), (n1, n2))]
+    @property
+    def back_radial(self) -> tuple[float, float] | None:
+        """The radial coefficients b1 and b2 of the back part, or None for the simplified lens."""
+        return None if self.kind == "simplified" else self.front_radial
 
 
 @dataclass
-class Atchison2006Lens(Lens):
+class Atchison2006Lens(PolynomialLens):
     """The gradient-index lens of the emmetropic eye model of Atchison (2006), for a 25-year-old eye.
 
     The refractive index rises from 1.371 at the edge to 1.418 in the middle. It is a parabola along the axis in
@@ -746,47 +813,28 @@ class Atchison2006Lens(Lens):
 
     # Depth of the front vertex behind the corneal apex in the paper: cornea 0.55 mm and anterior chamber 3.15 mm.
     PAPER_CHAMBER_DEPTH: ClassVar[float] = 3.70
-    FRONT_RADIUS: ClassVar[float] = 11.48
-    FRONT_K: ClassVar[float] = -5.0
-    BACK_RADIUS: ClassVar[float] = -5.9
-    BACK_K: ClassVar[float] = -2.0
-    FRONT_PART: ClassVar[float] = 1.44
-    BACK_PART: ClassVar[float] = 2.16
+    front_radius: ClassVar[float] = 11.48
+    front_k: ClassVar[float] = -5.0
+    back_radius: ClassVar[float] = -5.9
+    back_k: ClassVar[float] = -2.0
+    # A front part of 1.44 mm and a back part of 2.16 mm.
+    join_depth: ClassVar[float] = 1.44
+    thickness: ClassVar[float] = 3.6
     # The paper's Eqs. 16 and 17: the index of the front part with Z from the front vertex, and of the back part
     # with Z from the plane where the two parts join.
-    _FRONT_AXIAL: ClassVar[tuple[float, ...]] = (1.371, 0.0652778, -0.0226659, 0.0, 0.0)
-    _BACK_AXIAL: ClassVar[tuple[float, ...]] = (1.418, 0.0, -0.0100737, 0.0, 0.0)
-    _RADIAL: ClassVar[tuple[float, float]] = (-0.0020399, 0.0)
+    front_axial: ClassVar[tuple[float, ...]] = (1.371, 0.0652778, -0.0226659, 0.0, 0.0)
+    front_radial: ClassVar[tuple[float, float]] = (-0.0020399, 0.0)
+    back_axial: ClassVar[tuple[float, ...]] = (1.418, 0.0, -0.0100737, 0.0, 0.0)
+    back_radial: ClassVar[tuple[float, float]] = (-0.0020399, 0.0)
 
     @property
     def lens_type(self) -> str:
         """The name of this kind of lens."""
         return "atchison_2006"
 
-    @property
-    def thickness(self) -> float:
-        """Distance between the front and the back vertex in mm."""
-        return self.FRONT_PART + self.BACK_PART
-
-    def own_surfaces(self) -> list[Surface]:
-        """The front surface, the flat surface where the two parts join, and the back surface, in the own frame of the lens."""
-        return [
-            ConicSurface(np.zeros(3), self.FRONT_RADIUS, self.FRONT_K, diameter=self.diameter),
-            _flat_surface_at(self.FRONT_PART),
-            ConicSurface(np.array([0.0, 0.0, self.thickness]), self.BACK_RADIUS, self.BACK_K, diameter=self.diameter),
-        ]
-
-    def refractive_indices(self) -> list[RefractiveIndex]:
-        """The gradient index of the front part and of the back part, in the own frame of the lens."""
-        join = np.array([0.0, 0.0, self.FRONT_PART])
-        return [
-            PolynomialIndex(np.zeros(3), self._FRONT_AXIAL, self._RADIAL),
-            PolynomialIndex(join, self._BACK_AXIAL, self._RADIAL),
-        ]
-
 
 @dataclass
-class LiouBrennan1997Lens(Lens):
+class LiouBrennan1997Lens(PolynomialLens):
     """The gradient-index lens of the model eye of Liou & Brennan (1997).
 
     The refractive index is a parabola along the axis in a front part of 1.59 mm and a back part of 2.43 mm, and a
@@ -797,41 +845,84 @@ class LiouBrennan1997Lens(Lens):
 
     # Depth of the front vertex behind the corneal apex in the paper: cornea 0.50 mm and aqueous 3.16 mm.
     PAPER_CHAMBER_DEPTH: ClassVar[float] = 3.66
-    FRONT_RADIUS: ClassVar[float] = 12.40
-    FRONT_K: ClassVar[float] = -0.94
-    BACK_RADIUS: ClassVar[float] = -8.10
-    BACK_K: ClassVar[float] = 0.96
-    FRONT_PART: ClassVar[float] = 1.59
-    BACK_PART: ClassVar[float] = 2.43
-    _FRONT_AXIAL: ClassVar[tuple[float, ...]] = (1.368, 0.049057, -0.015427, 0.0, 0.0)
-    _BACK_AXIAL: ClassVar[tuple[float, ...]] = (1.407, 0.0, -0.006605, 0.0, 0.0)
-    _RADIAL: ClassVar[tuple[float, float]] = (-0.001978, 0.0)
+    front_radius: ClassVar[float] = 12.40
+    front_k: ClassVar[float] = -0.94
+    back_radius: ClassVar[float] = -8.10
+    back_k: ClassVar[float] = 0.96
+    # A front part of 1.59 mm and a back part of 2.43 mm.
+    join_depth: ClassVar[float] = 1.59
+    thickness: ClassVar[float] = 4.02
+    front_axial: ClassVar[tuple[float, ...]] = (1.368, 0.049057, -0.015427, 0.0, 0.0)
+    front_radial: ClassVar[tuple[float, float]] = (-0.001978, 0.0)
+    back_axial: ClassVar[tuple[float, ...]] = (1.407, 0.0, -0.006605, 0.0, 0.0)
+    back_radial: ClassVar[tuple[float, float]] = (-0.001978, 0.0)
 
     @property
     def lens_type(self) -> str:
         """The name of this kind of lens."""
         return "liou_brennan_1997"
 
+
+@dataclass
+class CustomPolynomialLens(PolynomialLens):
+    """A lens whose refractive index is a polynomial, from the user's own values.
+
+    The form of the index is that of ``PolynomialLens``. With ``join_depth`` None the lens has one polynomial,
+    and ``back_axial`` and ``back_radial`` must be None too. With a ``join_depth`` the lens has a front and a back
+    part, and the coefficients of the back part must be given.
+
+    Attributes:
+        front_radius: Radius of curvature of the front surface at its vertex in mm, positive.
+        front_k: Conic constant of the front surface.
+        back_radius: Radius of curvature of the back surface at its vertex in mm, negative.
+        back_k: Conic constant of the back surface.
+        thickness: Distance between the front and the back vertex in mm.
+        front_axial: The coefficients a0 to a4 of the front part, with z in mm from the front vertex.
+        front_radial: The coefficients b1 and b2 of the front part.
+        join_depth: Depth in mm behind the front vertex of the flat surface where the back part starts, or None.
+        back_axial: The coefficients a0 to a4 of the back part, with z in mm from the flat surface, or None.
+        back_radial: The coefficients b1 and b2 of the back part, or None.
+
+    Raises:
+        ValueError: If the front radius is not above 0, the back radius is not below 0, the thickness is not above
+            0, ``join_depth`` is not between the two vertices, the coefficients of the back part are given without
+            a ``join_depth`` or missing with one, a part has not 5 axial and 2 radial coefficients, or the index
+            at the front vertex is below 1.
+
+    """
+
+    front_radius: float
+    front_k: float
+    back_radius: float
+    back_k: float
+    thickness: float
+    front_axial: tuple[float, ...]
+    front_radial: tuple[float, float]
+    join_depth: float | None = None
+    back_axial: tuple[float, ...] | None = None
+    back_radial: tuple[float, float] | None = None
+
+    def __post_init__(self) -> None:
+        """Check the values of the lens, and store the coefficients as tuples."""
+        super().__post_init__()
+        _check_own_shape(self.front_radius, self.back_radius, self.thickness)
+        back_given = (self.back_axial is not None, self.back_radial is not None)
+        if self.join_depth is None and any(back_given):
+            raise ValueError("back_axial and back_radial need a join_depth.")
+        if self.join_depth is not None:
+            if not all(back_given):
+                raise ValueError("A lens with a join_depth needs back_axial and back_radial.")
+            if not 0.0 < self.join_depth < self.thickness:
+                raise ValueError(f"join_depth must lie between 0 and the thickness, got {self.join_depth}.")
+            self.back_axial, self.back_radial = tuple(self.back_axial), tuple(self.back_radial)
+        self.front_axial, self.front_radial = tuple(self.front_axial), tuple(self.front_radial)
+        self.refractive_indices()
+        _check_own_index("front_axial[0]", self.front_axial[0])
+
     @property
-    def thickness(self) -> float:
-        """Distance between the front and the back vertex in mm."""
-        return self.FRONT_PART + self.BACK_PART
-
-    def own_surfaces(self) -> list[Surface]:
-        """The front surface, the flat surface where the two parts join, and the back surface, in the own frame of the lens."""
-        return [
-            ConicSurface(np.zeros(3), self.FRONT_RADIUS, self.FRONT_K, diameter=self.diameter),
-            _flat_surface_at(self.FRONT_PART),
-            ConicSurface(np.array([0.0, 0.0, self.thickness]), self.BACK_RADIUS, self.BACK_K, diameter=self.diameter),
-        ]
-
-    def refractive_indices(self) -> list[RefractiveIndex]:
-        """The gradient index of the front part and of the back part, in the own frame of the lens."""
-        join = np.array([0.0, 0.0, self.FRONT_PART])
-        return [
-            PolynomialIndex(np.zeros(3), self._FRONT_AXIAL, self._RADIAL),
-            PolynomialIndex(join, self._BACK_AXIAL, self._RADIAL),
-        ]
+    def lens_type(self) -> str:
+        """The name of this kind of lens."""
+        return "custom_polynomial"
 
 
 class PowerLawLens(Lens):
@@ -921,6 +1012,60 @@ class PowerLawLens(Lens):
             self.exponent,
         )
         return [self.surface_index, front, back, self.surface_index]
+
+
+@dataclass
+class CustomPowerLawLens(PowerLawLens):
+    """A lens whose refractive index follows a power law, from the user's own values.
+
+    The form of the index is that of ``PowerLawLens``.
+
+    Attributes:
+        front_radius: Radius of curvature of the front surface at its vertex in mm, positive.
+        front_k: Conic constant of the front surface.
+        back_radius: Radius of curvature of the back surface at its vertex in mm, negative.
+        back_k: Conic constant of the back surface.
+        thickness: Distance between the front and the back vertex in mm.
+        front_part: Depth in mm behind the front vertex of the point on the axis with the center index.
+        front_index_k: Conic constant of the surfaces of equal index in the front part.
+        back_index_k: Conic constant of the surfaces of equal index in the back part.
+        surface_index: Refractive index at the lens surface.
+        center_index: Refractive index at the center of the lens.
+        exponent: Exponent of the power law, at least 1.
+
+    Raises:
+        ValueError: If the front radius is not above 0, the back radius is not below 0, the thickness is not above
+            0, ``front_part`` is not between the two vertices, an index is below 1, a conic constant of the
+            surfaces of equal index is below that of the lens surface of its part, or the exponent is below 1.
+
+    """
+
+    front_radius: float
+    front_k: float
+    back_radius: float
+    back_k: float
+    thickness: float
+    front_part: float
+    front_index_k: float
+    back_index_k: float
+    surface_index: float
+    center_index: float
+    exponent: float
+
+    def __post_init__(self) -> None:
+        """Check the values of the lens."""
+        super().__post_init__()
+        _check_own_shape(self.front_radius, self.back_radius, self.thickness)
+        if not 0.0 < self.front_part < self.thickness:
+            raise ValueError(f"front_part must lie between 0 and the thickness, got {self.front_part}.")
+        _check_own_index("surface_index", self.surface_index)
+        _check_own_index("center_index", self.center_index)
+        self.refractive_indices()
+
+    @property
+    def lens_type(self) -> str:
+        """The name of this kind of lens."""
+        return "custom_power_law"
 
 
 NAVARRO_2014_AGES = (20.0, 70.0)
@@ -1036,7 +1181,7 @@ class Navarro2014Lens(PowerLawLens):
 
 
 _LENS_CLASSES: dict[str, type[Lens]] = {
-    "conic": ConicLens,
+    "custom_conic": CustomConicLens,
     "navarro_1985": Navarro1985Lens,
     "arizona": ArizonaLens,
     "le_grand": LeGrandLens,
@@ -1045,4 +1190,6 @@ _LENS_CLASSES: dict[str, type[Lens]] = {
     "atchison_2006": Atchison2006Lens,
     "liou_brennan_1997": LiouBrennan1997Lens,
     "navarro_2014": Navarro2014Lens,
+    "custom_polynomial": CustomPolynomialLens,
+    "custom_power_law": CustomPowerLawLens,
 }

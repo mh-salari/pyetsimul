@@ -1,7 +1,6 @@
 """Unit tests for the crystalline lens: the values of each lens model, its power, and its place in the eye."""
 
 import math
-from dataclasses import dataclass
 from itertools import pairwise, starmap
 
 import numpy as np
@@ -15,7 +14,9 @@ from pyetsimul.core.lens import (
     GONCHAROV_KINDS,
     ArizonaLens,
     Atchison2006Lens,
-    ConicLens,
+    CustomConicLens,
+    CustomPolynomialLens,
+    CustomPowerLawLens,
     Goncharov2007Lens,
     GullstrandLens,
     LeGrandLens,
@@ -23,7 +24,6 @@ from pyetsimul.core.lens import (
     LiouBrennan1997Lens,
     Navarro1985Lens,
     Navarro2014Lens,
-    PowerLawLens,
 )
 from pyetsimul.optics import refraction_batch
 from pyetsimul.optics.gradient_index import GradientIndex, RefractiveIndex
@@ -294,35 +294,13 @@ def test_ray_outside_the_diameter_of_a_lens_does_not_pass() -> None:
 # ---------------------------------------------------------------------------
 
 
-@dataclass
-class OwnPowerLawLens(PowerLawLens):
-    """A power-law lens from given values, for the tests of what every power-law lens does."""
-
-    front_radius: float
-    front_k: float
-    back_radius: float
-    back_k: float
-    thickness: float
-    front_part: float
-    front_index_k: float
-    back_index_k: float
-    surface_index: float
-    center_index: float
-    exponent: float
-
-    @property
-    def lens_type(self) -> str:
-        """The name of this kind of lens."""
-        return "own_power_law"
-
-
-def lens_of_navarro_2007(age: float, front_k: float, back_k: float) -> OwnPowerLawLens:
+def lens_of_navarro_2007(age: float, front_k: float, back_k: float) -> CustomPowerLawLens:
     """The relaxed lens of Navarro et al. (2007b), from the expressions of its Table 1.
 
     Its surfaces of equal index have the conic constants of the lens surfaces.
     """
     thickness = 2.93 + 0.0236 * age
-    return OwnPowerLawLens(
+    return CustomPowerLawLens(
         front_radius=12.7 - 0.058 * age,
         front_k=front_k,
         back_radius=-(5.9 - 0.013 * age),
@@ -389,7 +367,7 @@ def test_power_law_lens_outside_the_eye_has_the_powers_of_navarro_2007(
     prints 25.8 D for the youngest lens, of 7 years, and 16.6 D for the oldest, of 82 years.
     """
     thickness = 4.87 + 3.26e-3 * age
-    lens = OwnPowerLawLens(
+    lens = CustomPowerLawLens(
         front_radius=front_radius,
         front_k=0.0,
         back_radius=back_radius,
@@ -485,11 +463,11 @@ def test_ray_through_the_navarro_2014_lens_does_not_depend_on_the_step(monkeypat
 
 def test_symmetric_power_law_lens_joins_on_the_plane_through_its_center() -> None:
     """Where the back part mirrors the front part the two parts join on a plane, and the power changes smoothly."""
-    symmetric = OwnPowerLawLens(8.0, -1.0, -8.0, -1.0, 4.0, 2.0, -0.5, -0.5, 1.37, 1.42, 3.0)
+    symmetric = CustomPowerLawLens(8.0, -1.0, -8.0, -1.0, 4.0, 2.0, -0.5, -0.5, 1.37, 1.42, 3.0)
     join = symmetric.own_surfaces()[2]
     assert isinstance(join, PlaneSurface)
     npt.assert_allclose(join.point, [0.0, 0.0, 2.0], rtol=0, atol=1e-15)
-    nearly_symmetric = OwnPowerLawLens(8.0, -1.0, -8.0 * (1.0 + 1e-6), -1.0, 4.0, 2.0, -0.5, -0.5, 1.37, 1.42, 3.0)
+    nearly_symmetric = CustomPowerLawLens(8.0, -1.0, -8.0 * (1.0 + 1e-6), -1.0, 4.0, 2.0, -0.5, -0.5, 1.37, 1.42, 3.0)
     assert lens_power(nearly_symmetric, 1.336, 1.336) == pytest.approx(lens_power(symmetric, 1.336, 1.336), abs=1e-4)
 
 
@@ -511,7 +489,103 @@ def test_power_law_lens_rejects_surfaces_of_equal_index_outside_the_lens(
 ) -> None:
     """A conic constant of the surfaces of equal index below that of the lens surface puts them outside the lens."""
     with pytest.raises(ValueError, match=name):
-        OwnPowerLawLens(8.0, -1.0, -8.0, -1.0, 4.0, 2.0, *index_k, 1.37, 1.42, 3.0)
+        CustomPowerLawLens(8.0, -1.0, -8.0, -1.0, 4.0, 2.0, *index_k, 1.37, 1.42, 3.0)
+
+
+# ---------------------------------------------------------------------------
+# Lenses from the user's own values
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "published",
+    [Atchison2006Lens(), LiouBrennan1997Lens(), Goncharov2007Lens(), Goncharov2007Lens(kind="simplified")],
+    ids=["Atchison", "Liou and Brennan", "Goncharov balanced", "Goncharov simplified"],
+)
+def test_custom_polynomial_lens_with_the_values_of_a_published_lens_is_that_lens(published: Lens) -> None:
+    """A custom polynomial lens given the values of a published lens has its surfaces, its index and its power."""
+    custom = CustomPolynomialLens(
+        published.front_radius,
+        published.front_k,
+        published.back_radius,
+        published.back_k,
+        published.thickness,
+        published.front_axial,
+        published.front_radial,
+        join_depth=published.join_depth,
+        back_axial=published.back_axial,
+        back_radial=published.back_radial,
+    )
+    assert len(custom.own_surfaces()) == len(published.own_surfaces())
+    assert lens_power(custom, 1.336, 1.336) == pytest.approx(lens_power(published, 1.336, 1.336), abs=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"join_depth": None}, "join_depth"),
+        ({"back_axial": None}, "back_axial"),
+        ({"join_depth": 3.6}, "join_depth"),
+        ({"front_axial": (1.371, 0.06)}, "axial"),
+        ({"back_radial": (0.0,)}, "radial"),
+        ({"front_axial": (0.9, 0.0, 0.0, 0.0, 0.0)}, "front_axial"),
+        ({"back_radius": 5.9}, "back_radius"),
+    ],
+    ids=[
+        "back part without join",
+        "join without back part",
+        "join at the back vertex",
+        "too few axial coefficients",
+        "too few radial coefficients",
+        "index below 1",
+        "back radius",
+    ],
+)
+def test_custom_polynomial_lens_rejects_values_that_describe_no_lens(changes: dict, message: str) -> None:
+    """Values that do not fit together raise an error that names the value."""
+    values = {
+        "front_radius": 11.48,
+        "front_k": -5.0,
+        "back_radius": -5.9,
+        "back_k": -2.0,
+        "thickness": 3.6,
+        "front_axial": (1.371, 0.0652778, -0.0226659, 0.0, 0.0),
+        "front_radial": (-0.0020399, 0.0),
+        "join_depth": 1.44,
+        "back_axial": (1.418, 0.0, -0.0100737, 0.0, 0.0),
+        "back_radial": (-0.0020399, 0.0),
+    }
+    with pytest.raises(ValueError, match=message):
+        CustomPolynomialLens(**{**values, **changes})
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"front_part": 4.0}, "front_part"),
+        ({"surface_index": 0.9}, "surface_index"),
+        ({"exponent": 0.5}, "exponent"),
+        ({"front_radius": -8.0}, "front_radius"),
+    ],
+    ids=["center at the back vertex", "index below 1", "exponent below 1", "front radius"],
+)
+def test_custom_power_law_lens_rejects_values_that_describe_no_lens(changes: dict, message: str) -> None:
+    """Values that do not fit together raise an error that names the value."""
+    values = {
+        "front_radius": 8.0,
+        "front_k": -1.0,
+        "back_radius": -8.0,
+        "back_k": -1.0,
+        "thickness": 4.0,
+        "front_part": 2.0,
+        "front_index_k": -0.5,
+        "back_index_k": -0.5,
+        "surface_index": 1.37,
+        "center_index": 1.42,
+        "exponent": 3.0,
+    }
+    with pytest.raises(ValueError, match=message):
+        CustomPowerLawLens(**{**values, **changes})
 
 
 # ---------------------------------------------------------------------------
@@ -618,7 +692,7 @@ def test_refractive_index_of_the_lens_in_the_eye_is_placed_with_its_surfaces(whi
 @pytest.mark.parametrize(
     "lens",
     [
-        ConicLens(10.2, -3.13, -6.0, -1.0, 4.0, 1.42, tilt_up_deg=1.5),
+        CustomConicLens(10.2, -3.13, -6.0, -1.0, 4.0, 1.42, tilt_up_deg=1.5),
         Navarro1985Lens(accommodation=2.5, decentration_nasal_mm=0.1),
         ArizonaLens(accommodation=1.0, diameter=8.0),
         LeGrandLens(accommodated=True),
@@ -627,6 +701,19 @@ def test_refractive_index_of_the_lens_in_the_eye_is_placed_with_its_surfaces(whi
         Atchison2006Lens(diameter=9.0),
         LiouBrennan1997Lens(decentration_superior_mm=0.1),
         Navarro2014Lens(age=45.0, accommodation=2.0, tilt_up_deg=1.0),
+        CustomPowerLawLens(8.0, -1.0, -8.0, -1.0, 4.0, 2.0, -0.5, -0.5, 1.37, 1.42, 3.0),
+        CustomPolynomialLens(
+            11.48,
+            -5.0,
+            -5.9,
+            -2.0,
+            3.6,
+            (1.371, 0.0652778, -0.0226659, 0.0, 0.0),
+            (-0.0020399, 0.0),
+            join_depth=1.44,
+            back_axial=(1.418, 0.0, -0.0100737, 0.0, 0.0),
+            back_radial=(-0.0020399, 0.0),
+        ),
     ],
     ids=[
         "conic",
@@ -638,6 +725,8 @@ def test_refractive_index_of_the_lens_in_the_eye_is_placed_with_its_surfaces(whi
         "Atchison",
         "Liou and Brennan",
         "Navarro 2014",
+        "custom power law",
+        "custom polynomial",
     ],
 )
 def test_lens_is_saved_and_loaded_with_the_eye_model(lens: Lens) -> None:
@@ -660,7 +749,7 @@ def test_eye_model_without_a_lens_is_saved_and_loaded_without_one() -> None:
 def test_lens_that_does_not_fit_in_the_eye_is_rejected() -> None:
     """A lens whose back vertex lies behind the back of the eye cannot be part of an eye model."""
     with pytest.raises(ValueError, match="lens"):
-        EyeModel(lens=ConicLens(10.2, 0.0, -6.0, 0.0, 30.0, 1.42))
+        EyeModel(lens=CustomConicLens(10.2, 0.0, -6.0, 0.0, 30.0, 1.42))
 
 
 @pytest.mark.parametrize("lens_class", [Navarro1985Lens, ArizonaLens], ids=["Navarro", "Arizona"])
@@ -683,7 +772,7 @@ def test_accommodation_below_0_is_rejected(lens_class: type[Lens]) -> None:
 def test_conic_lens_rejects_values_that_describe_no_lens(values: tuple[float, ...], name: str) -> None:
     """The front surface curves toward the eye, the back surface toward the cornea, and the lens has a thickness."""
     with pytest.raises(ValueError, match=name):
-        ConicLens(*values)
+        CustomConicLens(*values)
 
 
 @pytest.mark.parametrize(
