@@ -13,6 +13,7 @@ from .cornea import ConicCornea, Cornea, SphericalCornea
 from .corneal_tilt import CornealTilt, navarro_2006_corneal_tilt
 from .default_configs import EyeAnatomyDefaults
 from .eye_operations import LOOK_AT_METHODS
+from .lens import Lens
 from .off_axis_pupil import OffAxisPupilConfig
 from .pupil import RealisticPupilParams
 from .pupil_decentration import PupilDecentrationConfig
@@ -47,6 +48,8 @@ class EyeModel:
     # Tilt of the cornea's axis from a reference axis of the eye, for each eye: by default the mean that Navarro,
     # González & Hernández (2006) measured from the keratometric axis.
     cornea_tilt: CornealTilt = field(default_factory=navarro_2006_corneal_tilt)
+    # The crystalline lens, or None for an eye without one. Its front vertex lies at the anterior chamber depth.
+    lens: Lens | None = None
 
     # ---------------------------------------------------------------------------
     # Angle kappa (visual-axis offset from the optical axis; magnitudes, signed per eye side)
@@ -135,6 +138,17 @@ class EyeModel:
                 f"anterior_chamber_depth must place the pupil behind the back of the cornea ({self.cornea.thickness} mm) "
                 f"and in front of the back of the eye ({self.axial_length} mm), got {depth} mm."
             )
+        if self.lens is None:
+            return
+        if not isinstance(self.lens, Lens):
+            raise TypeError(f"lens must be a Lens or None, got {type(self.lens).__name__}.")
+        back_of_lens = depth - self.lens.forward_shift + self.lens.thickness
+        if not (self.lens.forward_shift < depth - self.cornea.thickness and back_of_lens < self.axial_length):
+            raise ValueError(
+                f"The lens must lie behind the back of the cornea ({self.cornea.thickness} mm) and in front of the "
+                f"back of the eye ({self.axial_length} mm). Its front vertex is at {depth - self.lens.forward_shift} mm "
+                f"and its back vertex at {back_of_lens} mm."
+            )
 
     def _check_gaze(self) -> None:
         """Angle kappa must stay below 90 degrees, and the look-at method must be a known one."""
@@ -213,6 +227,7 @@ class EyeModel:
         data = {model_field.name: getattr(self, model_field.name) for model_field in fields(self)}
         data["cornea"] = self.cornea.serialize()
         data["cornea_tilt"] = self.cornea_tilt.serialize()
+        data["lens"] = None if self.lens is None else self.lens.serialize()
         data["rotation_center"] = self.rotation_center.serialize()
         data["decentration_config"] = self.decentration_config.serialize()
         data["off_axis_pupil"] = self.off_axis_pupil.serialize()
@@ -226,6 +241,7 @@ class EyeModel:
         values = {model_field.name: data[model_field.name] for model_field in fields(cls)}
         values["cornea"] = Cornea.deserialize(data["cornea"])
         values["cornea_tilt"] = CornealTilt.deserialize(data["cornea_tilt"])
+        values["lens"] = None if data["lens"] is None else Lens.deserialize(data["lens"])
         values["rotation_center"] = deserialize_rotation_center(data["rotation_center"])
         values["decentration_config"] = PupilDecentrationConfig.deserialize(data["decentration_config"])
         values["off_axis_pupil"] = OffAxisPupilConfig.deserialize(data["off_axis_pupil"])

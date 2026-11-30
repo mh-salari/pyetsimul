@@ -87,6 +87,15 @@ class PupilDefaults:
 
 
 @dataclass
+class LensDefaults:
+    """Crystalline lens parameters that the lens models share."""
+
+    # Equatorial diameter of the lens, measured by MRI in 84 subjects: 9.08 mm (SD 0.41 mm), and 9.1 mm in the
+    # model eye of the same paper (Atchison, 2006). The other lens models state no diameter.
+    DIAMETER: float = 9.1  # mm
+
+
+@dataclass
 class CameraDefaults:
     """Camera parameters for typical eye tracking configurations."""
 
@@ -162,6 +171,7 @@ ANATOMICAL_DEFAULTS = (
     PupilDecentrationDefaults,
     EyelidDefaults,
     CornealTiltDefaults,
+    LensDefaults,
 )
 HARDWARE_DEFAULTS = (CameraDefaults,)
 

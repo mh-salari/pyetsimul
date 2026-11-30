@@ -325,6 +325,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `ConicSurface` also takes a `diameter` in mm, which limits the surface to a circular region around its axis. A ray
   outside this region does not intersect the surface.
 
+- **Added: the crystalline lens.**
+  An eye model can have a lens: `EyeModel(lens=Navarro1985Lens(accommodation=2.0))`. `Navarro1985Lens` and
+  `ArizonaLens` change with accommodation in diopters, `LeGrandLens` and `GullstrandLens` are relaxed or accommodated,
+  and `ConicLens` takes the user's own values. Each lens has a tilt, a decentration and a diameter. Its front vertex
+  lies at the anterior chamber depth of the eye, and `eye.lens_surfaces` returns its surfaces in eye coordinates. The
+  default eye has no lens yet.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

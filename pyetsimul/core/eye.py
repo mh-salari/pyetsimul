@@ -11,6 +11,7 @@ import numpy as np
 from pyetsimul.log import info, table
 
 from ..geometry.listings_law import calculate_eye_rotation
+from ..optics.surfaces import Surface
 from ..types import Direction3D, Position3D, RotationMatrix, TransformationMatrix, Vector3D
 from .cornea import ConicCornea, Cornea, SphericalCornea
 from .default_configs import EyeAnatomyDefaults
@@ -22,6 +23,7 @@ from .eye_operations import (
     origin_for_orientation,
 )
 from .eyelid import Eyelid
+from .lens import Lens
 from .off_axis_pupil import OffAxisPupilConfig
 from .pupil import Pupil, RealisticPupilParams, create_pupil, deserialize_pupil
 from .pupil_decentration import PupilDecentrationConfig, PupilDecentrationRegistry
@@ -86,6 +88,7 @@ class Eye:
     off_axis_pupil: OffAxisPupilConfig = field(init=False)
     pupil: Pupil = field(init=False)  # live pupil object; its size and shape are dynamic state
     eyelid: Eyelid | None = field(init=False, default=None)
+    lens: Lens | None = field(init=False, default=None)  # this eye's copy of the model's lens, None without one
 
     # Placement and dynamic state, calculated in __post_init__.
     _trans: TransformationMatrix = field(init=False, repr=False)  # eye-local to world; read through ``trans``
@@ -134,6 +137,7 @@ class Eye:
         self._placement = self.position
 
         self._build_cornea()
+        self._build_lens()
         self._build_pupil()
         self._build_eyelid()
         self._build_off_axis_pupil()
@@ -272,6 +276,10 @@ class Eye:
         self.eyelid.gaze_elevation_deg = float(np.degrees(np.arcsin(np.clip(optical_axis[1], -1.0, 1.0))))
         self.eyelid.pupil_height = float(pupil_in_eyelid_frame[1] - self.eyelid.center.y)
 
+    def _build_lens(self) -> None:
+        """Build this eye's lens as a copy of the model's lens."""
+        self.lens = copy.deepcopy(self.model.lens)
+
     def _build_off_axis_pupil(self) -> None:
         """Build this eye's off-axis pupil config from the model's, with its population defaults resolved."""
         self.off_axis_pupil = copy.deepcopy(self.model.off_axis_pupil)
@@ -301,7 +309,7 @@ class Eye:
         result is the eye that the same calls give for an eye built from the new model. The parts
         that the changed fields define are built again from the model: the cornea for ``cornea`` or
         ``axial_length`` (and with it the eyelid), the pupil for the pupil type, boundary points, seed or
-        realistic parameters, the eyelid for ``eyelid_enabled``, and the pupil-center configs for
+        realistic parameters, the eyelid for ``eyelid_enabled``, the lens for ``lens``, and the pupil-center configs for
         ``decentration_config`` and ``off_axis_pupil``. A part whose fields are the same objects as before is
         kept as it is, with any change made to it on this eye. ``default_pupil_diameter`` does not resize the
         pupil of a placed eye.
@@ -332,6 +340,8 @@ class Eye:
             self.pupil.set_radii(*radii)
         if cornea_changed or "eyelid_enabled" in changed:
             self._build_eyelid(self.eyelid)
+        if "lens" in changed:
+            self._build_lens()
         if "off_axis_pupil" in changed:
             self._build_off_axis_pupil()
         if "decentration_config" in changed:
@@ -932,6 +942,23 @@ class Eye:
     # ---------------------------------------------------------------------------
     # Positions and angles of the anatomy
     # ---------------------------------------------------------------------------
+
+    @property
+    def lens_surfaces(self) -> list[Surface]:
+        """The surfaces of the lens from front to back, in eye-local coordinates.
+
+        The front vertex of a relaxed lens lies the anterior chamber depth behind the corneal apex, on the axis
+        of the eye. An accommodated lens lies in front of that by the forward shift that its model gives. The
+        tilt and the decentration of the lens are applied for the side of this eye.
+
+        Raises:
+            ValueError: If the eye has no lens.
+
+        """
+        if self.lens is None:
+            raise ValueError("The eye has no lens. Give its model one, for example EyeModel(lens=Navarro1985Lens()).")
+        front_vertex_z = self.cornea.apex_position.z + self.anterior_chamber_depth - self.lens.forward_shift
+        return self.lens.surfaces_in_eye(front_vertex_z, self.which_eye)
 
     @property
     def eyeball_center_z(self) -> float:

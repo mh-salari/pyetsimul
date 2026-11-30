@@ -1,6 +1,6 @@
 """Core API for eye tracking simulation components.
 
-Exports main classes for eye, camera, light, cornea, and eye tracker models.
+Exports main classes for eye, camera, light, cornea, lens, and eye tracker models.
 """
 
 # Importing this subpackage registers the named eye models.
@@ -12,18 +12,25 @@ from .eye import Eye
 from .eye_model import EyeModel, get_eye_model, list_eye_models, register_eye_model
 from .eye_tracker import EyeTracker
 from .eyelid import Eyelid
+from .lens import ArizonaLens, ConicLens, GullstrandLens, LeGrandLens, Lens, Navarro1985Lens
 from .light import Light
 
 __all__ = [
+    "ArizonaLens",
     "Camera",
     "ConicCornea",
+    "ConicLens",
     "Cornea",
     "CornealTilt",
     "Eye",
     "EyeModel",
     "EyeTracker",
     "Eyelid",
+    "GullstrandLens",
+    "LeGrandLens",
+    "Lens",
     "Light",
+    "Navarro1985Lens",
     "SphericalCornea",
     "ToricCornea",
     "create_cornea",

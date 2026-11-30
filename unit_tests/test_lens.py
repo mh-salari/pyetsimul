@@ -1,0 +1,285 @@
+"""Unit tests for the crystalline lens: the values of each lens model, its power, and its place in the eye."""
+
+import math
+from itertools import starmap
+
+import numpy as np
+import numpy.testing as npt
+import pytest
+
+from pyetsimul.core.eye import Eye
+from pyetsimul.core.eye_model import EyeModel
+from pyetsimul.core.lens import ArizonaLens, ConicLens, GullstrandLens, LeGrandLens, Lens, Navarro1985Lens
+from pyetsimul.optics.refraction_batch import Refraction, trace_path
+
+# Refractive indices of the aqueous and the vitreous in the eyes that the lenses come from.
+N_AQUEOUS_NAVARRO = 1.3374
+N_VITREOUS = 1.336
+N_AQUEOUS_GULLSTRAND = 1.336
+
+# Height above the axis, in mm, of the ray that measures the power of a lens. It is small enough for the ray to
+# follow the paraxial equations to more digits than the papers print.
+PARAXIAL_HEIGHT = 1e-3
+MM_PER_M = 1000.0
+
+
+def lens_power(lens: Lens, n_front: float, n_back: float) -> float:
+    """Equivalent power of a lens in diopters, from a ray that enters parallel to the axis."""
+    indices = [*lens.refractive_indices(), n_back]
+    path = list(starmap(Refraction, zip(lens.own_surfaces(), indices, strict=True)))
+    origin = np.array([[PARAXIAL_HEIGHT, 0.0, -1.0]])
+    _, direction, passes = trace_path(origin, np.array([[0.0, 0.0, 1.0]]), path, n_front)
+    assert passes[0]
+    slope = direction[0, 0] / direction[0, 2]
+    return -n_back * slope / PARAXIAL_HEIGHT * MM_PER_M
+
+
+# ---------------------------------------------------------------------------
+# The values of each lens model
+# ---------------------------------------------------------------------------
+
+
+def test_relaxed_navarro_lens_has_the_values_of_table_a3_13() -> None:
+    """The relaxed lens of Navarro et al. (1985), as printed in Table A3.13 of Atchison & Smith (2023)."""
+    lens = Navarro1985Lens()
+    assert (lens.front_radius, lens.front_k) == pytest.approx((10.2, -3.1316))
+    assert (lens.back_radius, lens.back_k) == pytest.approx((-6.0, -1.0))
+    assert lens.thickness == pytest.approx(4.0)
+    assert lens.refractive_index == pytest.approx(1.42)
+    assert lens.forward_shift == pytest.approx(0.0)
+
+
+def test_navarro_lens_at_10_diopters_has_the_values_of_table_a3_14() -> None:
+    """The lens of Navarro et al. (1985) at 10 D, as printed in Table A3.14 of Atchison & Smith (2023)."""
+    lens = Navarro1985Lens(accommodation=10.0)
+    assert (lens.front_radius, lens.front_k) == pytest.approx((6.00368, -3.94688), abs=5e-6)
+    assert (lens.back_radius, lens.back_k) == pytest.approx((-5.44992, -1.29974), abs=5e-6)
+    assert lens.thickness == pytest.approx(4.23979, abs=5e-6)
+    assert lens.refractive_index == pytest.approx(1.4380, abs=5e-5)
+    # The table prints the depth of the aqueous, which is 3.05 mm in the relaxed eye, as 2.930110. The equation
+    # of the same table gives 2.930105, so the depth is compared to five decimals.
+    assert 3.05 - lens.forward_shift == pytest.approx(2.93011, abs=5e-6)
+
+
+def test_arizona_lens_has_the_values_of_its_author() -> None:
+    """The lens of the Arizona eye, relaxed and at 2 D, from the equations in Schwiegerling's lecture notes."""
+    relaxed = ArizonaLens()
+    assert (relaxed.front_radius, relaxed.front_k) == pytest.approx((12.0, -7.518749))
+    assert (relaxed.back_radius, relaxed.back_k) == pytest.approx((-5.224557, -1.353971))
+    assert (relaxed.thickness, relaxed.refractive_index, relaxed.forward_shift) == pytest.approx((3.767, 1.42, 0.0))
+
+    at_2_diopters = ArizonaLens(accommodation=2.0)
+    assert (at_2_diopters.front_radius, at_2_diopters.front_k) == pytest.approx((11.2, -4.947309))
+    assert (at_2_diopters.back_radius, at_2_diopters.back_k) == pytest.approx((-4.824557, -2.217495))
+    assert at_2_diopters.thickness == pytest.approx(3.847)
+    assert at_2_diopters.refractive_index == pytest.approx(1.42424)
+    assert at_2_diopters.forward_shift == pytest.approx(0.08)
+
+
+def test_le_grand_lens_has_the_values_of_tables_a3_2_and_a3_7() -> None:
+    """The relaxed and the accommodated lens of Le Grand's eye, as printed in Atchison & Smith (2023)."""
+    relaxed, accommodated = LeGrandLens(), LeGrandLens(accommodated=True)
+    assert (relaxed.front_radius, relaxed.back_radius, relaxed.thickness) == pytest.approx((10.2, -6.0, 4.0))
+    assert (relaxed.refractive_index, relaxed.forward_shift) == pytest.approx((1.42, 0.0))
+    assert (accommodated.front_radius, accommodated.back_radius, accommodated.thickness) == pytest.approx((
+        6.0,
+        -5.5,
+        4.5,
+    ))
+    # The aqueous is 3.05 mm deep in the relaxed eye and 2.65 mm in the accommodated one.
+    assert (accommodated.refractive_index, accommodated.forward_shift) == pytest.approx((1.427, 3.05 - 2.65))
+    assert relaxed.front_k == relaxed.back_k == accommodated.front_k == accommodated.back_k == 0.0  # noqa: RUF069
+
+
+def test_gullstrand_lens_has_the_values_of_tables_a3_1_and_a3_6() -> None:
+    """The relaxed and the accommodated lens of Gullstrand's number 1 eye, as printed in Atchison & Smith (2023)."""
+    relaxed, accommodated = GullstrandLens(), GullstrandLens(accommodated=True)
+    assert relaxed.radii == pytest.approx((10.0, 7.911, -5.76, -6.0))
+    assert relaxed.thicknesses == pytest.approx((0.546, 2.419, 0.635))
+    assert relaxed.thickness == pytest.approx(3.6)
+    assert accommodated.radii == pytest.approx((5.333, 2.655, -2.655, -5.333))
+    assert accommodated.thicknesses == pytest.approx((0.6725, 2.655, 0.6725))
+    assert accommodated.thickness == pytest.approx(4.0)
+    # The aqueous is 3.1 mm deep in the relaxed eye and 2.7 mm in the accommodated one.
+    assert accommodated.forward_shift == pytest.approx(3.1 - 2.7)
+    assert relaxed.refractive_indices() == accommodated.refractive_indices() == [1.386, 1.406, 1.386]
+    assert len(relaxed.own_surfaces()) == 4
+
+
+# ---------------------------------------------------------------------------
+# The power of each lens
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("lens", "n_aqueous", "printed_power"),
+    [
+        (Navarro1985Lens(), N_AQUEOUS_NAVARRO, 21.779),
+        (Navarro1985Lens(accommodation=10.0), N_AQUEOUS_NAVARRO, 34.548),
+        (LeGrandLens(), N_AQUEOUS_NAVARRO, 21.779),
+        (LeGrandLens(accommodated=True), N_AQUEOUS_NAVARRO, 30.700),
+        (GullstrandLens(), N_AQUEOUS_GULLSTRAND, 19.111),
+        (GullstrandLens(accommodated=True), N_AQUEOUS_GULLSTRAND, 33.057),
+    ],
+    ids=["Navarro", "Navarro at 10 D", "Le Grand", "Le Grand accommodated", "Gullstrand", "Gullstrand accommodated"],
+)
+def test_power_of_a_lens_equals_the_power_printed_for_it(lens: Lens, n_aqueous: float, printed_power: float) -> None:
+    """A ray traced through the lens gives the equivalent power that Appendix 3 of Atchison & Smith (2023) prints."""
+    assert lens_power(lens, n_aqueous, N_VITREOUS) == pytest.approx(printed_power, abs=5e-4)
+
+
+def test_ray_outside_the_diameter_of_a_lens_does_not_pass() -> None:
+    """A ray that reaches the front of the lens farther from the axis than half its diameter does not pass."""
+    lens = Navarro1985Lens(diameter=9.1)
+    front = lens.own_surfaces()[0]
+    origins = np.array([[4.5, 0.0, -1.0], [4.6, 0.0, -1.0]])
+    _, meets = front.intersect(origins, np.tile([0.0, 0.0, 1.0], (2, 1)))
+    npt.assert_array_equal(meets, [True, False])
+
+
+# ---------------------------------------------------------------------------
+# The lens in the eye
+# ---------------------------------------------------------------------------
+
+
+def test_front_vertex_of_the_lens_lies_at_the_anterior_chamber_depth() -> None:
+    """The lens starts the anterior chamber depth behind the corneal apex and ends its thickness behind that."""
+    eye = Eye(model=EyeModel(lens=Navarro1985Lens()))
+    front, back = eye.lens_surfaces
+    apex_z = eye.cornea.apex_position.z
+    npt.assert_allclose(front.apex, [0.0, 0.0, apex_z + 3.54], rtol=0, atol=1e-12)
+    npt.assert_allclose(back.apex, [0.0, 0.0, apex_z + 3.54 + 4.0], rtol=0, atol=1e-12)
+
+
+def test_accommodated_lens_moves_forward_by_its_forward_shift() -> None:
+    """At 10 D the front vertex of the Navarro lens lies 0.05 ln(11) mm in front of the chamber depth."""
+    eye = Eye(model=EyeModel(lens=Navarro1985Lens(accommodation=10.0)))
+    front_z = eye.lens_surfaces[0].apex[2] - eye.cornea.apex_position.z
+    assert front_z == pytest.approx(3.54 - 0.05 * math.log(11.0))
+
+
+@pytest.mark.parametrize(("which_eye", "nasal_x"), [("right", -1.0), ("left", 1.0)])
+def test_decentered_lens_moves_toward_the_nose_and_upward(which_eye: str, nasal_x: float) -> None:
+    """Nasal is -x for a right eye and +x for a left eye, and superior is +y."""
+    lens = Navarro1985Lens(decentration_nasal_mm=0.2, decentration_superior_mm=0.1)
+    front, back = lens.surfaces_in_eye(3.54, which_eye)
+    npt.assert_allclose(front.apex, [nasal_x * 0.2, 0.1, 3.54], rtol=0, atol=1e-12)
+    npt.assert_allclose(back.apex, [nasal_x * 0.2, 0.1, 7.54], rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize(("which_eye", "temporal_x"), [("right", 1.0), ("left", -1.0)])
+def test_tilted_lens_turns_about_its_center(which_eye: str, temporal_x: float) -> None:
+    """The axis of a tilted lens points along the tilted direction, and the midpoint of the axis stays in place."""
+    lens = Navarro1985Lens(tilt_temporal_deg=3.0, tilt_up_deg=2.0)
+    front, back = lens.surfaces_in_eye(3.54, which_eye)
+    temporal, up = np.radians(3.0), np.radians(2.0)
+    outward = np.array([temporal_x * np.sin(temporal) * np.cos(up), np.sin(up), -np.cos(temporal) * np.cos(up)])
+
+    # Both centers of curvature lie on the lens axis, the one of the back surface in front of the other.
+    axis = back.center - front.center
+    npt.assert_allclose(axis / np.linalg.norm(axis), outward, rtol=0, atol=1e-12)
+
+    center_of_lens = np.array([[0.0, 0.0, 3.54 + lens.thickness / 2.0]])
+    on_front, meets_front = front.intersect(center_of_lens, outward[None, :])
+    on_back, meets_back = back.intersect(center_of_lens, -outward[None, :])
+    assert meets_front[0]
+    assert meets_back[0]
+    assert np.linalg.norm(on_front - center_of_lens) == pytest.approx(lens.thickness / 2.0)
+    assert np.linalg.norm(on_back - center_of_lens) == pytest.approx(lens.thickness / 2.0)
+
+
+def test_eye_holds_its_own_copy_of_the_lens() -> None:
+    """The lens of an eye equals the lens of its model and is another object."""
+    model = EyeModel(lens=Navarro1985Lens(accommodation=1.0))
+    eye = Eye(model=model)
+    assert eye.lens == model.lens
+    assert eye.lens is not model.lens
+
+
+def test_accommodation_of_a_placed_eye_is_changed_through_its_model() -> None:
+    """A model with another accommodation gives the eye a lens with that accommodation."""
+    eye = Eye(model=EyeModel(lens=Navarro1985Lens()))
+    eye.set_model(eye.model.with_parameter("lens.accommodation", 2.0))
+    assert eye.lens.accommodation == pytest.approx(2.0)
+    assert eye.lens_surfaces[0].radius == pytest.approx(10.2 - 1.75 * math.log(3.0))
+
+
+def test_eye_without_a_lens_has_no_lens_surfaces() -> None:
+    """The default eye has no lens yet, and asking for its lens surfaces is an error."""
+    eye = Eye()
+    assert eye.lens is None
+    with pytest.raises(ValueError, match="no lens"):
+        _ = eye.lens_surfaces
+
+
+@pytest.mark.parametrize(
+    "lens",
+    [
+        ConicLens(10.2, -3.13, -6.0, -1.0, 4.0, 1.42, tilt_up_deg=1.5),
+        Navarro1985Lens(accommodation=2.5, decentration_nasal_mm=0.1),
+        ArizonaLens(accommodation=1.0, diameter=8.0),
+        LeGrandLens(accommodated=True),
+        GullstrandLens(accommodated=True, tilt_temporal_deg=-2.0),
+    ],
+    ids=["conic", "Navarro", "Arizona", "Le Grand", "Gullstrand"],
+)
+def test_lens_is_saved_and_loaded_with_the_eye_model(lens: Lens) -> None:
+    """An eye model that is saved and loaded has an equal lens of the same class."""
+    loaded = EyeModel.deserialize(EyeModel(lens=lens).serialize())
+    assert type(loaded.lens) is type(lens)
+    assert loaded.lens == lens
+
+
+def test_eye_model_without_a_lens_is_saved_and_loaded_without_one() -> None:
+    """A model without a lens stays without one."""
+    assert EyeModel.deserialize(EyeModel().serialize()).lens is None
+
+
+# ---------------------------------------------------------------------------
+# Values that no lens can have
+# ---------------------------------------------------------------------------
+
+
+def test_lens_that_does_not_fit_in_the_eye_is_rejected() -> None:
+    """A lens whose back vertex lies behind the back of the eye cannot be part of an eye model."""
+    with pytest.raises(ValueError, match="lens"):
+        EyeModel(lens=ConicLens(10.2, 0.0, -6.0, 0.0, 30.0, 1.42))
+
+
+@pytest.mark.parametrize("lens_class", [Navarro1985Lens, ArizonaLens], ids=["Navarro", "Arizona"])
+def test_accommodation_below_0_is_rejected(lens_class: type[Lens]) -> None:
+    """A lens cannot accommodate by a negative amount."""
+    with pytest.raises(ValueError, match="accommodation"):
+        lens_class(accommodation=-1.0)
+
+
+@pytest.mark.parametrize(
+    ("values", "name"),
+    [
+        ((-10.2, 0.0, -6.0, 0.0, 4.0, 1.42), "front_radius"),
+        ((10.2, 0.0, 6.0, 0.0, 4.0, 1.42), "back_radius"),
+        ((10.2, 0.0, -6.0, 0.0, 0.0, 1.42), "thickness"),
+        ((10.2, 0.0, -6.0, 0.0, 4.0, 0.9), "refractive_index"),
+    ],
+    ids=["front radius", "back radius", "thickness", "refractive index"],
+)
+def test_conic_lens_rejects_values_that_describe_no_lens(values: tuple[float, ...], name: str) -> None:
+    """The front surface curves toward the eye, the back surface toward the cornea, and the lens has a thickness."""
+    with pytest.raises(ValueError, match=name):
+        ConicLens(*values)
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("diameter", 0.0),
+        ("tilt_temporal_deg", 90.0),
+        ("tilt_up_deg", float("nan")),
+        ("decentration_nasal_mm", float("inf")),
+    ],
+    ids=["diameter", "tilt of 90 degrees", "tilt that is not a number", "decentration without end"],
+)
+def test_lens_rejects_a_placement_that_is_not_possible(setting: str, value: float) -> None:
+    """The diameter is above 0, a tilt is below 90 degrees, and a decentration is a finite number."""
+    with pytest.raises(ValueError, match=setting):
+        Navarro1985Lens(**{setting: value})
