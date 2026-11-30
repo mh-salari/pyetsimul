@@ -20,6 +20,7 @@ from itertools import starmap
 
 import numpy as np
 
+from .gradient_index import GradientIndex, RefractiveIndex
 from .surfaces import SphereSurface, Surface, unit_rows
 
 # The refracting surfaces from the object side outward, each with the refractive index of the medium in front
@@ -30,6 +31,11 @@ _FD = 1e-7  # finite-difference step for the Newton Jacobians
 _LAUNCH_ITERATIONS = 40  # most Newton steps in the search for the direction in which a ray leaves an object
 _LAUNCH_CONVERGED_MISS = 1e-9  # the search stops for a ray that passes the camera closer than this, in mm
 _LAUNCH_ACCEPTED_MISS = 1e-6  # a ray that passes the camera farther than this, in mm, is not a solution
+_GRADIENT_STEP = 0.1  # length in mm of one step of a ray through a gradient index
+_GRADIENT_MAX_PATH = 30.0  # a ray that has not reached the next surface after this length in mm does not reach it
+_LANDING_CORRECTIONS = (
+    6  # corrections of the length of the last step that place the end of a curved ray on the surface
+)
 
 
 def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -45,9 +51,11 @@ def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def _refract_direction(
-    incident: np.ndarray, normal: np.ndarray, n_from: float, n_to: float
+    incident: np.ndarray, normal: np.ndarray, n_from: float | np.ndarray, n_to: float | np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
     """Snell's law in vector form for ``(N, 3)`` rays. Returns (refracted unit dirs, valid).
+
+    ``n_from`` and ``n_to`` are each one refractive index, or an array with one index for each ray.
 
     With ``eta = n_from / n_to`` the transmitted direction is
     ``eta i + (eta cos_i - cos_t) n``, where ``cos_t = sqrt(1 - eta^2 (1 - cos_i^2))``. The normal is first
@@ -59,10 +67,10 @@ def _refract_direction(
     flip = cos_i < 0.0  # orient the normal to face the incident medium
     n[flip] = -n[flip]
     cos_i = np.abs(cos_i)
-    eta = n_from / n_to
+    eta = np.broadcast_to(np.asarray(n_from / n_to, dtype=float), cos_i.shape)
     cos_t_sq = 1.0 - eta * eta * (1.0 - cos_i * cos_i)
     valid = cos_t_sq >= 0.0  # else total internal reflection
-    refracted = eta * incident + (eta * cos_i - np.sqrt(np.where(valid, cos_t_sq, 0.0)))[:, None] * n
+    refracted = eta[:, None] * incident + (eta * cos_i - np.sqrt(np.where(valid, cos_t_sq, 0.0)))[:, None] * n
     return unit_rows(refracted), valid
 
 
@@ -77,12 +85,13 @@ class Refraction:
 
     Attributes:
         surface: The surface that the ray crosses.
-        n_after: Refractive index of the medium behind the surface, on the side the ray leaves it.
+        n_after: The refractive index behind the surface, on the side the ray leaves it. It is one number, or a
+            ``GradientIndex`` for an index that changes from point to point.
 
     """
 
     surface: Surface
-    n_after: float
+    n_after: RefractiveIndex
 
 
 @dataclass(frozen=True)
@@ -106,33 +115,186 @@ def _reflect_direction(incident: np.ndarray, normal: np.ndarray) -> np.ndarray:
     return unit_rows(incident - 2.0 * np.einsum("ij,ij->i", normal, incident)[:, None] * normal)
 
 
+def _index_at(refractive_index: RefractiveIndex, points: np.ndarray) -> float | np.ndarray:
+    """The value of a refractive index at ``(N, 3)`` points: one number, or one value for each point."""
+    if isinstance(refractive_index, GradientIndex):
+        return refractive_index.index(points)
+    return refractive_index
+
+
+def _change_of_ray_vector(gradient_index: GradientIndex, points: np.ndarray) -> np.ndarray:
+    """The right side ``n grad(n)`` of the ray equation ``dT/dt = n grad(n)``, at ``(N, 3)`` points."""
+    return gradient_index.index(points)[:, None] * gradient_index.gradient(points)
+
+
+def _runge_kutta_nystrom_step(
+    gradient_index: GradientIndex, points: np.ndarray, ray_vectors: np.ndarray, step: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Advance rays in a gradient index by one step of the fourth-order Runge-Kutta-Nyström method.
+
+    A ray is described by its point r and its ray vector T, which is its unit direction times the refractive index.
+    With a parameter t that grows by ``ds / n`` along the path, the ray equation ``d/ds (n dr/ds) = grad(n)`` becomes
+    ``d^2 r / dt^2 = n grad(n)`` with ``T = dr/dt`` (Sharma et al., 1982, Eqs. 1 to 4). Its right side does not
+    depend on T, so a step of fourth order needs the gradient at three points. The step follows Eqs. 11 to 13 of
+    Sharma et al. (1982). ``step`` is the increase of t for each ray.
+    """
+    h = step[:, None]
+    a = h * _change_of_ray_vector(gradient_index, points)
+    b = h * _change_of_ray_vector(gradient_index, points + 0.5 * h * ray_vectors + 0.125 * h * a)
+    c = h * _change_of_ray_vector(gradient_index, points + h * ray_vectors + 0.5 * h * b)
+    return points + h * (ray_vectors + (a + 2.0 * b) / 6.0), ray_vectors + (a + 4.0 * b + c) / 6.0
+
+
+def _classical_runge_kutta_step(
+    gradient_index: GradientIndex, points: np.ndarray, ray_vectors: np.ndarray, step: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Advance rays in a gradient index by one step of the classical fourth-order Runge-Kutta method.
+
+    The ray equation is written as the two first-order equations ``dr/dt = T`` and ``dT/dt = n grad(n)``, with r, T
+    and t as in ``_runge_kutta_nystrom_step``. Each step advances both equations together and needs the gradient at
+    four points. ``step`` is the increase of t for each ray.
+    """
+    h = step[:, None]
+    k1_r, k1_t = ray_vectors, _change_of_ray_vector(gradient_index, points)
+    k2_r, k2_t = ray_vectors + 0.5 * h * k1_t, _change_of_ray_vector(gradient_index, points + 0.5 * h * k1_r)
+    k3_r, k3_t = ray_vectors + 0.5 * h * k2_t, _change_of_ray_vector(gradient_index, points + 0.5 * h * k2_r)
+    k4_r, k4_t = ray_vectors + h * k3_t, _change_of_ray_vector(gradient_index, points + h * k3_r)
+    return (
+        points + h / 6.0 * (k1_r + 2.0 * k2_r + 2.0 * k3_r + k4_r),
+        ray_vectors + h / 6.0 * (k1_t + 2.0 * k2_t + 2.0 * k3_t + k4_t),
+    )
+
+
+# The methods that advance a ray through a gradient index by one step, under the names that select them.
+_GRADIENT_STEPS = {
+    "runge_kutta_nystrom": _runge_kutta_nystrom_step,
+    "classical_runge_kutta": _classical_runge_kutta_step,
+}
+GRADIENT_METHODS = tuple(_GRADIENT_STEPS)
+DEFAULT_GRADIENT_METHOD = "runge_kutta_nystrom"
+
+
+def _check_gradient_method(method: str) -> None:
+    """Raise a ValueError if ``method`` names no method for a step through a gradient index."""
+    if method not in _GRADIENT_STEPS:
+        raise ValueError(f"gradient_method must be one of {GRADIENT_METHODS}, got {method!r}.")
+
+
+def _crossing_between(surface: Surface, starts: np.ndarray, ends: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Where the straight line from each start to its end crosses a surface, and whether it crosses it."""
+    chords = ends - starts
+    points, meets = surface.intersect(starts, chords)
+    within = np.linalg.norm(points - starts, axis=1) <= np.linalg.norm(chords, axis=1)
+    return points, meets & within
+
+
+def follow_rays_in_gradient(
+    origins: np.ndarray,
+    directions: np.ndarray,
+    gradient_index: GradientIndex,
+    surface: Surface,
+    *,
+    gradient_method: str = DEFAULT_GRADIENT_METHOD,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Follow ``(N, 3)`` rays through a gradient index until they reach a surface.
+
+    A ray curves where the refractive index changes. It is advanced in steps of ``_GRADIENT_STEP`` until a step crosses the
+    surface. The length of that last step is then corrected until it ends on the surface. Returns the points on
+    the surface, the unit directions of the rays there, and an array that is True for the rays that reach the
+    surface within ``_GRADIENT_MAX_PATH``. ``gradient_method`` names the method of each step, one of
+    ``GRADIENT_METHODS``.
+
+    Raises:
+        ValueError: If ``gradient_method`` is not one of ``GRADIENT_METHODS``.
+
+    """
+    _check_gradient_method(gradient_method)
+    advance = _GRADIENT_STEPS[gradient_method]
+    count = origins.shape[0]
+    points = np.array(origins, dtype=float)
+    ray_vectors = gradient_index.index(points)[:, None] * unit_rows(directions)
+    last_points, last_vectors, last_step = points.copy(), ray_vectors.copy(), np.zeros(count)
+    travelling = np.ones(count, dtype=bool)
+    reaches = np.zeros(count, dtype=bool)
+    for _ in range(round(_GRADIENT_MAX_PATH / _GRADIENT_STEP)):
+        if not travelling.any():
+            break
+        step = _GRADIENT_STEP / gradient_index.index(points)
+        new_points, new_vectors = advance(gradient_index, points, ray_vectors, step)
+        _, crosses = _crossing_between(surface, points, new_points)
+        arrives = travelling & crosses
+        last_points[arrives], last_vectors[arrives], last_step[arrives] = (
+            points[arrives],
+            ray_vectors[arrives],
+            step[arrives],
+        )
+        reaches |= arrives
+        travelling &= ~crosses
+        points = np.where(travelling[:, None], new_points, points)
+        ray_vectors = np.where(travelling[:, None], new_vectors, ray_vectors)
+
+    # The last step ends behind the surface. Its length is corrected until it ends on the surface: the straight
+    # line from the start of the step through its end meets the surface at some distance, and the step is scaled
+    # by that distance over its own length. A step is nearly straight, so a few corrections are enough.
+    fraction = np.ones(count)
+    for _ in range(_LANDING_CORRECTIONS):
+        end_points, _ = advance(gradient_index, last_points, last_vectors, fraction * last_step)
+        chords = end_points - last_points
+        on_surface, meets = surface.intersect(last_points, chords)
+        chord_length = np.linalg.norm(chords, axis=1)
+        to_surface = np.linalg.norm(on_surface - last_points, axis=1)
+        correctable = meets & (chord_length > 0.0)
+        fraction = np.where(correctable, fraction * to_surface / np.where(correctable, chord_length, 1.0), fraction)
+    end_points, end_vectors = advance(gradient_index, last_points, last_vectors, fraction * last_step)
+    on_surface, meets = surface.intersect(last_points, end_points - last_points)
+    return on_surface, unit_rows(end_vectors), reaches & meets
+
+
 def trace_path(
-    origins: np.ndarray, directions: np.ndarray, path: list[Refraction | Reflection], n_start: float
+    origins: np.ndarray,
+    directions: np.ndarray,
+    path: list[Refraction | Reflection],
+    n_start: RefractiveIndex,
+    *,
+    gradient_method: str = DEFAULT_GRADIENT_METHOD,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Follow ``(N, 3)`` rays through the steps of a path.
 
     At each step a ray meets the surface of that step, at or in front of the point where it is, and is refracted
-    or reflected there. ``n_start`` is the refractive index of the medium that the rays start in. Returns the
-    points on the last surface, the directions of the rays after it, and an array that is True for the rays that
-    passed every step.
+    or reflected there. ``n_start`` is the refractive index where the rays start. A refractive index is one
+    number, or a ``GradientIndex``, in which a ray curves on its way to the next surface. Returns the points on the last
+    surface, the directions of the rays after it, and an array that is True for the rays that passed every step.
 
     Two steps in a row must be on different surfaces, because a ray that starts on a surface meets that surface
-    where it starts.
+    where it starts. ``gradient_method`` names the method by which a ray is advanced through a gradient index, one
+    of ``GRADIENT_METHODS``.
+
+    Raises:
+        ValueError: If ``gradient_method`` is not one of ``GRADIENT_METHODS``.
+
     """
+    _check_gradient_method(gradient_method)
     direction = unit_rows(directions)
     point = origins
-    n_from = n_start
+    n_current = n_start
     valid = np.ones(origins.shape[0], dtype=bool)
     for step in path:
-        hit, meets = step.surface.intersect(point, direction)
+        if isinstance(n_current, GradientIndex):
+            hit, direction, meets = follow_rays_in_gradient(
+                point, direction, n_current, step.surface, gradient_method=gradient_method
+            )
+        else:
+            hit, meets = step.surface.intersect(point, direction)
         normal = step.surface.normal(hit)
         if isinstance(step, Reflection):
             direction = _reflect_direction(direction, normal)
             valid &= meets
         else:
-            direction, refracts = _refract_direction(direction, normal, n_from, step.n_after)
+            direction, refracts = _refract_direction(
+                direction, normal, _index_at(n_current, hit), _index_at(step.n_after, hit)
+            )
             valid = valid & meets & refracts
-            n_from = step.n_after
+            n_current = step.n_after
         point = hit
     return point, direction, valid
 

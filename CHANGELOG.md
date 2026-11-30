@@ -336,6 +336,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `PlaneSurface(point, facing)` from `pyetsimul.optics.surfaces` defines a plane by a point on the plane and its normal
   direction. Rays are traced through it like through any other surface.
 
+- **Added: ray tracing through a gradient index.**
+  `Refraction(surface, n_after)` and `trace_path(..., n_start)` accept a `GradientIndex` in addition to a constant
+  refractive index. Rays follow their curved path through a gradient index to the next surface. The keyword
+  `gradient_method` of `trace_path` selects the numerical method for this path. It is `"runge_kutta_nystrom"` by
+  default and can be `"classical_runge_kutta"`. `PolynomialIndex` from `pyetsimul.optics.gradient_index` is a
+  polynomial in the axial distance and the radial distance from an axis.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**
