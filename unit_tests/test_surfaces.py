@@ -4,7 +4,7 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from pyetsimul.optics.surfaces import ConicSurface, PlacedSurface, SphereSurface, Surface, unit_rows
+from pyetsimul.optics.surfaces import ConicSurface, PlacedSurface, PlaneSurface, SphereSurface, Surface, unit_rows
 
 CENTER = np.array([1.0, -2.0, 3.0])
 RADIUS = 7.8
@@ -31,6 +31,10 @@ ROTATION = rotation_about("x", 12.0) @ rotation_about("y", -7.0)
 TRANSLATION = np.array([0.4, -0.3, 2.0])
 PLACED_CONIC = PlacedSurface(CONIC, ROTATION, TRANSLATION)
 PLACED_TORIC = PlacedSurface(TORIC, ROTATION, TRANSLATION)
+# A plane through a point, facing a slanted direction.
+PLANE_POINT = np.array([0.5, 1.0, -2.0])
+PLANE_FACING = np.array([0.2, -0.1, -1.0]) / np.linalg.norm([0.2, -0.1, -1.0])
+PLANE = PlaneSurface(PLANE_POINT, PLANE_FACING)
 
 
 def directions(n: int = 50, seed: int = 0) -> np.ndarray:
@@ -318,7 +322,9 @@ def test_conic_needs_a_radius() -> None:
 
 
 @pytest.mark.parametrize(
-    "surface", [SPHERE, CONIC, TORIC, PLACED_CONIC], ids=["sphere", "conic", "toric", "placed conic"]
+    "surface",
+    [SPHERE, CONIC, TORIC, PLACED_CONIC, PLANE],
+    ids=["sphere", "conic", "toric", "placed conic", "plane"],
 )
 def test_shifted_surface_is_the_surface_moved_by_the_offset(surface: Surface) -> None:
     """Rays moved by the offset meet the shifted surface where the first rays meet the surface, moved by the offset."""
@@ -401,3 +407,49 @@ def test_placed_surface_needs_a_rotation_matrix() -> None:
         PlacedSurface(CONIC, 2.0 * np.eye(3), np.zeros(3))
     with pytest.raises(ValueError, match="rotation"):
         PlacedSurface(CONIC, np.diag([1.0, 1.0, -1.0]), np.zeros(3))
+
+
+# ---------------------------------------------------------------------------
+# Plane
+# ---------------------------------------------------------------------------
+
+
+def test_ray_meets_a_plane_in_the_plane_and_on_the_ray() -> None:
+    """The crossing lies in the plane and in front of the origin of the ray."""
+    d = unit_rows(-PLANE_FACING + 0.3 * directions(20, seed=8))
+    origins = PLANE_POINT + 10.0 * PLANE_FACING + np.random.default_rng(9).normal(size=d.shape)
+    points, meets = PLANE.intersect(origins, d)
+    assert meets.all()
+    npt.assert_allclose((points - PLANE_POINT) @ PLANE_FACING, 0.0, atol=1e-12)
+    along = np.einsum("ij,ij->i", points - origins, d)
+    assert (along > 0.0).all()
+    npt.assert_allclose(points, origins + along[:, None] * d, rtol=0, atol=1e-12)
+    npt.assert_allclose(PLANE.normal(points), np.tile(PLANE_FACING, (20, 1)), rtol=0, atol=1e-15)
+
+
+def test_ray_along_a_plane_or_away_from_it_does_not_meet_it() -> None:
+    """A ray parallel to the plane never crosses it, and a ray that leaves it has the crossing behind its origin."""
+    in_plane = np.cross(PLANE_FACING, [1.0, 0.0, 0.0])
+    origin = (PLANE_POINT + 5.0 * PLANE_FACING)[None, :]
+    assert not PLANE.intersect(origin, in_plane[None, :])[1][0]
+    assert not PLANE.intersect(origin, PLANE_FACING[None, :])[1][0]
+
+
+def test_point_along_of_a_plane_lies_in_the_given_direction_from_its_center() -> None:
+    """The center of a plane lies 1 mm behind it, and a direction toward the plane names one point of the plane."""
+    npt.assert_allclose(PLANE.center, PLANE_POINT - PLANE_FACING, rtol=0, atol=1e-15)
+    d = unit_rows(PLANE_FACING + 0.5 * directions(20, seed=10))
+    points, found = PLANE.point_along(d)
+    assert found.all()
+    npt.assert_allclose((points - PLANE_POINT) @ PLANE_FACING, 0.0, atol=1e-12)
+    npt.assert_allclose(unit_rows(points - PLANE.center), d, atol=1e-12)
+    for direction, point in zip(d, points, strict=True):
+        npt.assert_allclose(PLANE.point_along_one(tuple(direction.tolist())), point, rtol=0, atol=1e-12)
+    assert PLANE.point_along_one(tuple((-PLANE_FACING).tolist())) is None
+    assert PLANE.normal_one((0.0, 0.0, 0.0)) == pytest.approx(tuple(PLANE_FACING))
+
+
+def test_plane_needs_a_direction_to_face() -> None:
+    """A direction of length 0 describes no plane."""
+    with pytest.raises(ValueError, match="facing"):
+        PlaneSurface(np.zeros(3), np.zeros(3))

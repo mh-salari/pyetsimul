@@ -332,6 +332,10 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   lies at the anterior chamber depth of the eye, and `eye.lens_surfaces` returns its surfaces in eye coordinates. The
   default eye has no lens yet.
 
+- **Added: a plane surface.**
+  `PlaneSurface(point, facing)` from `pyetsimul.optics.surfaces` defines a plane by a point on the plane and its normal
+  direction. Rays are traced through it like through any other surface.
+
 ## [6.0.0] - 2026-11-15
 
 - **Fixed: a copy made with `Eye.copy()` was at a different position than the original eye.**

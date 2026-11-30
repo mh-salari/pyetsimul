@@ -414,6 +414,95 @@ class ConicSurface(Surface):
 
 
 # ---------------------------------------------------------------------------
+# Plane
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, eq=False)
+class PlaneSurface(Surface):
+    """A plane.
+
+    Attributes:
+        point: A point of the plane, as an array of 3 numbers in mm.
+        facing: The direction that the plane faces, as an array of 3 numbers. It is scaled to length 1.
+        center: The point that ``point_along`` takes its directions from. A plane has no center, so it is the
+            point 1 mm behind ``point``, on the side that the plane does not face.
+
+    Raises:
+        ValueError: If ``facing`` has length 0.
+
+    """
+
+    point: np.ndarray
+    facing: np.ndarray
+    center: np.ndarray = field(init=False)
+    _point_xyz: Triple = field(init=False, repr=False)
+    _facing_xyz: Triple = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        """Check the facing direction, and store the point and the direction as arrays and as plain numbers."""
+        point = np.asarray(self.point, dtype=float)
+        facing = np.asarray(self.facing, dtype=float)
+        length = float(np.linalg.norm(facing))
+        if not length > 0.0:
+            raise ValueError(f"facing must have a length above 0, got {facing.tolist()}.")
+        facing /= length
+        object.__setattr__(self, "point", point)
+        object.__setattr__(self, "facing", facing)
+        object.__setattr__(self, "center", point - facing)
+        object.__setattr__(self, "_point_xyz", tuple(float(value) for value in point))
+        object.__setattr__(self, "_facing_xyz", tuple(float(value) for value in facing))
+
+    def intersect(self, origins: np.ndarray, directions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Find where each ray meets the plane, at or in front of its origin.
+
+        Returns the points, and an array that is True for the rays that meet the plane.
+        """
+        d = unit_rows(directions)
+        toward_plane = d @ self.facing
+        not_parallel = np.abs(toward_plane) > _MIN_RAY_PARAMETER
+        t = ((self.point - origins) @ self.facing) / np.where(not_parallel, toward_plane, 1.0)
+        return origins + t[:, None] * d, not_parallel & (t >= 0.0)
+
+    def normal(self, points: np.ndarray) -> np.ndarray:
+        """Unit normals of the plane at the given points, which all point in the direction that the plane faces."""
+        return np.broadcast_to(self.facing, points.shape).copy()
+
+    def point_along(self, directions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Find the point of the plane that lies in each direction from its center.
+
+        Returns the points, and an array that is True where the direction meets the plane.
+        """
+        return self.intersect(np.broadcast_to(self.center, np.shape(directions)), directions)
+
+    def normal_one(self, point: Triple) -> Triple:  # noqa: ARG002
+        """Unit normal of the plane, which is the same at every point."""
+        return self._facing_xyz
+
+    def point_along_one(self, direction: Triple) -> Triple | None:
+        """Find the point of the plane that lies in one direction from its center.
+
+        Returns None where the direction does not meet the plane.
+        """
+        dx, dy, dz = direction
+        length = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if not length > 0.0:
+            return None
+        fx, fy, fz = self._facing_xyz
+        toward_plane = (dx * fx + dy * fy + dz * fz) / length
+        if not toward_plane > _MIN_RAY_PARAMETER:
+            return None
+        # The center lies 1 mm behind the plane, so the plane is 1 / toward_plane away along the direction.
+        t = 1.0 / toward_plane / length
+        px, py, pz = self._point_xyz
+        return px - fx + t * dx, py - fy + t * dy, pz - fz + t * dz
+
+    def shifted(self, offset: np.ndarray) -> "PlaneSurface":
+        """The same plane, moved by an offset of 3 numbers in mm."""
+        return replace(self, point=self.point + np.asarray(offset, dtype=float))
+
+
+# ---------------------------------------------------------------------------
 # A surface with its own position and direction
 # ---------------------------------------------------------------------------
 
