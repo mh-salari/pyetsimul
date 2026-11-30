@@ -104,7 +104,7 @@ def _dual_forward_inverse(conic: bool) -> None:
         if not valid[0]:
             continue
         camera = exit_pt[0] + 400.0 * exit_dir[0]  # camera on the traced exit ray
-        pts, found = rb.find_refraction_stack_batch(camera, obj, stack, N_AQ)
+        pts, found = rb.find_ray_to_camera(obj, camera[None, :] - obj, outward, N_AQ, camera)
         assert found[0], "dual solver failed to invert a valid forward trace"
         npt.assert_allclose(pts[0], exit_pt[0], atol=1e-5)
         checked += 1

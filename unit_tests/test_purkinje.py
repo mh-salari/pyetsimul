@@ -1,0 +1,335 @@
+"""Unit tests for the Purkinje images P1 to P4: the reflections off the cornea and the crystalline lens."""
+
+import numpy as np
+import numpy.testing as npt
+import pytest
+
+from pyetsimul.core.cornea import ConicCornea
+from pyetsimul.core.corneal_tilt import CornealTilt
+from pyetsimul.core.eye import Eye
+from pyetsimul.core.eye_model import EyeModel
+from pyetsimul.core.lens import CustomConicLens, LeGrandLens
+from pyetsimul.core.off_axis_pupil import OffAxisPupilConfig
+from pyetsimul.optics.purkinje import find_purkinje_images, purkinje_path
+from pyetsimul.optics.reflections import find_reflection
+from pyetsimul.optics.refraction_batch import trace_path
+from pyetsimul.types import Position3D
+
+# A cornea that is not turned against the optical axis, so that the eye is symmetric about its axis.
+UNTILTED_CORNEA = CornealTilt("optical_axis", 0.0, 0.0, 0.0, 0.0)
+# Distance in mm of the light and the camera in front of the corneal apex, as in a desktop eye tracker.
+DISTANCE = 600.0
+# The shape of the relaxed Le Grand lens (Atchison & Smith, 2023, Table A3.2): front and back radius and thickness,
+# in mm. The tests without refraction give a lens of this shape the index 1.
+LENS_FRONT_RADIUS = 10.2
+LENS_BACK_RADIUS = -6.0
+LENS_THICKNESS = 4.0
+# Degrees on either side of a closed-form limit at which a test looks for an image.
+ANGLE_MARGIN = 0.2
+
+
+def to_world(eye: Eye, local: np.ndarray) -> np.ndarray:
+    """``(N, 3)`` eye-local points in world coordinates."""
+    trans = np.asarray(eye.trans)
+    return (np.column_stack([local, np.ones(len(local))]) @ trans.T)[:, :3]
+
+
+def to_local(eye: Eye, world: np.ndarray) -> np.ndarray:
+    """``(N, 3)`` world points in eye-local coordinates."""
+    inverse = np.linalg.inv(np.asarray(eye.trans))
+    return (np.column_stack([world, np.ones(len(world))]) @ inverse.T)[:, :3]
+
+
+def in_front(eye: Eye, angle_deg: float) -> np.ndarray:
+    """A point DISTANCE in front of the corneal apex, turned by an angle toward +x, in world coordinates."""
+    angle = np.radians(angle_deg)
+    apex_z = eye.cornea.apex_position.z
+    local = np.array([[DISTANCE * np.sin(angle), 0.0, apex_z - DISTANCE * np.cos(angle)]])
+    return to_world(eye, local)[0]
+
+
+def about_axis_point(eye: Eye, point_z: float, angle_deg: float) -> np.ndarray:
+    """A point DISTANCE in front of a point of the eye axis, turned about it by an angle toward +x, in world coordinates.
+
+    ``point_z`` is the eye-local depth of the point on the axis.
+    """
+    angle = np.radians(angle_deg)
+    local = np.array([[DISTANCE * np.sin(angle), 0.0, point_z - DISTANCE * np.cos(angle)]])
+    return to_world(eye, local)[0]
+
+
+def no_refraction_eye() -> Eye:
+    """An eye with the refractive index 1 everywhere, a lens with spherical surfaces, and its pupil on the axis."""
+    model = EyeModel(
+        cornea_tilt=UNTILTED_CORNEA,
+        n_aqueous_humor=1.0,
+        off_axis_pupil=OffAxisPupilConfig(enabled=False),
+        lens=CustomConicLens(LENS_FRONT_RADIUS, 0.0, LENS_BACK_RADIUS, 0.0, LENS_THICKNESS, 1.0),
+    ).with_parameter("cornea.refractive_index", 1.0)
+    return Eye(model=model)
+
+
+@pytest.mark.parametrize("image", [1, 2, 3, 4])
+def test_purkinje_image_lies_on_the_axis_when_the_light_and_the_camera_do(image: int) -> None:
+    """In an eye that is symmetric about its axis, a light and a camera on the axis see each image on the axis."""
+    eye = Eye(model=EyeModel(cornea_tilt=UNTILTED_CORNEA))
+    on_axis = in_front(eye, 0.0)
+    points, found = find_purkinje_images(eye, on_axis[None, :], on_axis, image)
+    assert found[0]
+    npt.assert_allclose(to_local(eye, points)[0, :2], 0.0, atol=1e-9)
+
+
+@pytest.mark.parametrize(("image", "surface_position"), [(3, 0), (4, -1)], ids=["P3", "P4"])
+def test_without_refraction_a_lens_image_follows_the_law_of_reflection(image: int, surface_position: int) -> None:
+    """With the index 1 everywhere, the ray to the camera comes straight from a point of the lens surface.
+
+    At that point the directions to the light and to the camera are mirror images about the normal of the surface.
+    """
+    model = EyeModel(
+        cornea_tilt=UNTILTED_CORNEA,
+        n_aqueous_humor=1.0,
+        lens=CustomConicLens(10.2, -3.13, -6.0, -1.0, 4.0, 1.0),
+    ).with_parameter("cornea.refractive_index", 1.0)
+    eye = Eye(model=model)
+    light, camera = in_front(eye, 8.0), in_front(eye, -3.0)
+    points, found = find_purkinje_images(eye, light[None, :], camera, image)
+    assert found[0]
+    light_local, camera_local = to_local(eye, np.array([light, camera]))
+    exit_point = to_local(eye, points)[0]
+    surface = eye.lens_surfaces[surface_position]
+    reflection, meets = surface.intersect(exit_point[None, :], (exit_point - camera_local)[None, :])
+    assert meets[0]
+    to_light = (light_local - reflection[0]) / np.linalg.norm(light_local - reflection[0])
+    to_camera = (camera_local - reflection[0]) / np.linalg.norm(camera_local - reflection[0])
+    normal = surface.normal(reflection)[0]
+    npt.assert_allclose(np.cross(to_light + to_camera, normal), 0.0, atol=1e-9)
+
+
+def test_p1_equals_the_glint_on_the_outer_surface_of_the_cornea_in_eye_coordinates() -> None:
+    """The surfaces of a tilted cornea in eye coordinates give the glint that the cornea finds in its own frame."""
+    eye = Eye()
+    light, camera = in_front(eye, 12.0), in_front(eye, -4.0)
+    points, found = find_purkinje_images(eye, light[None, :], camera, 1)
+    assert found[0]
+    light_local, camera_local = to_local(eye, np.array([light, camera]))
+    glint = find_reflection(Position3D(*light_local), Position3D(*camera_local), eye.cornea.surfaces_in_eye[0])
+    npt.assert_allclose(to_local(eye, points)[0], [glint.x, glint.y, glint.z], atol=1e-9)
+
+
+@pytest.mark.parametrize("image", [2, 3, 4])
+def test_lights_found_together_are_found_as_one_by_one(image: int) -> None:
+    """Several lights in one call give the images that each light gives on its own."""
+    eye = Eye()
+    lights = np.array([in_front(eye, angle) for angle in (-10.0, 3.0, 9.0)])
+    camera = in_front(eye, 0.0)
+    together, found_together = find_purkinje_images(eye, lights, camera, image)
+    assert found_together.all()
+    for light, point in zip(lights, together, strict=True):
+        alone, found_alone = find_purkinje_images(eye, light[None, :], camera, image)
+        assert found_alone[0]
+        npt.assert_allclose(alone[0], point, atol=1e-6)
+
+
+def test_without_refraction_p3_vanishes_where_its_ray_would_miss_the_lens() -> None:
+    """With the index 1 everywhere, P3 is found up to the angle at which its ray reaches the edge of the lens.
+
+    The ray of P3 to a light at the camera meets the front of the lens head-on, so it runs straight toward the center
+    of curvature of that surface. It meets the surface at R sin(angle) from the axis, where R is the radius of the
+    surface and the angle is that of the light about the center of curvature. The ray misses the lens once this
+    exceeds the radius of the lens.
+    """
+    eye = no_refraction_eye()
+    center_z = eye.cornea.apex_position.z + eye.anterior_chamber_depth + LENS_FRONT_RADIUS
+    limit = np.degrees(np.arcsin(eye.lens.diameter / 2 / LENS_FRONT_RADIUS))
+    for angle, reaches in ((limit - ANGLE_MARGIN, True), (limit + ANGLE_MARGIN, False)):
+        light = about_axis_point(eye, center_z, angle)
+        points, found = find_purkinje_images(eye, light[None, :], light, 3)
+        assert found[0] == reaches
+    assert np.isnan(points).all()
+
+
+def test_purkinje_image_that_the_eye_does_not_have_is_an_error() -> None:
+    """Only P1 to P4 exist, P2 needs a posterior surface of the cornea, and P3 and P4 need a lens."""
+    eye = Eye()
+    light = in_front(eye, 0.0)
+    with pytest.raises(ValueError, match="image"):
+        find_purkinje_images(eye, light[None, :], light, 5)
+    one_surface = Eye(model=EyeModel().with_parameter("cornea.use_posterior_surface", False))
+    with pytest.raises(ValueError, match="posterior"):
+        find_purkinje_images(one_surface, light[None, :], light, 2)
+    without_lens = Eye(model=EyeModel(lens=None))
+    for image in (3, 4):
+        with pytest.raises(ValueError, match="no lens"):
+            find_purkinje_images(without_lens, light[None, :], light, image)
+
+
+# ---------------------------------------------------------------------------
+# The Purkinje images of the Le Grand full theoretical eye
+# ---------------------------------------------------------------------------
+
+# The relaxed Le Grand full theoretical eye in front of the lens (Atchison & Smith, 2023, Table A3.2). Radii and
+# distances are in mm, and the depth of the lens is that of its front behind the corneal pole.
+LE_GRAND_CORNEA_FRONT_RADIUS = 7.8
+LE_GRAND_CORNEA_BACK_RADIUS = 6.5
+LE_GRAND_CORNEA_THICKNESS = 0.55
+LE_GRAND_N_CORNEA = 1.3771
+LE_GRAND_N_AQUEOUS = 1.3374
+LE_GRAND_LENS_DEPTH = 3.6
+# Distance of each Purkinje image behind the corneal pole in mm, and its size relative to P1, for a distant light on
+# the axis of the Le Grand full theoretical eye (Atchison & Smith, 2023, Table 12.1).
+LE_GRAND_IMAGES = {1: (3.90, 1.000), 2: (3.61, 0.82), 3: (10.73, 1.95), 4: (4.34, -0.76)}
+# Half a unit of the last decimal that Table 12.1 of Atchison & Smith (2023) prints.
+PRINTED_TO_TWO_DECIMALS = 0.005
+# Height of the entering rays above the axis in mm, and the angle of the tilted pair in radians. Both are small
+# enough that smaller values do not change the traced positions and sizes in the decimals that Table 12.1 of
+# Atchison & Smith (2023) prints.
+PARAXIAL_HEIGHT = 1e-3
+PARAXIAL_ANGLE = 1e-4
+
+
+def le_grand_eye() -> Eye:
+    """The relaxed Le Grand full theoretical eye of Atchison & Smith (2023, Table A3.2), with its pupil on the axis."""
+    cornea = ConicCornea(
+        anterior_radius=LE_GRAND_CORNEA_FRONT_RADIUS,
+        anterior_k=0.0,
+        posterior_radius=LE_GRAND_CORNEA_BACK_RADIUS,
+        posterior_k=0.0,
+        thickness=LE_GRAND_CORNEA_THICKNESS,
+        refractive_index=LE_GRAND_N_CORNEA,
+    )
+    model = EyeModel(
+        cornea=cornea,
+        cornea_tilt=UNTILTED_CORNEA,
+        n_aqueous_humor=LE_GRAND_N_AQUEOUS,
+        anterior_chamber_depth=LE_GRAND_LENS_DEPTH,
+        off_axis_pupil=OffAxisPupilConfig(enabled=False),
+        lens=LeGrandLens(),
+    )
+    return Eye(model=model)
+
+
+def image_of_a_distant_light(path: list, angle: float, start_z: float) -> np.ndarray:
+    """The point where two parallel rays at an angle to the axis cross after the path, or their backward extensions."""
+    direction = np.array([np.sin(angle), 0.0, np.cos(angle)])
+    origins = np.array([[0.0, 0.0, start_z], [PARAXIAL_HEIGHT, 0.0, start_z]])
+    points, out, passes = trace_path(origins, np.tile(direction, (2, 1)), path, 1.0)
+    assert passes.all()
+    distances = np.linalg.solve(
+        np.array([[out[0, 0], -out[1, 0]], [out[0, 2], -out[1, 2]]]), (points[1] - points[0])[[0, 2]]
+    )
+    return points[0] + distances[0] * out[0]
+
+
+def test_purkinje_images_of_the_le_grand_eye_have_the_positions_and_sizes_of_table_12_1() -> None:
+    """The images of a distant light in the Le Grand eye have the positions and sizes of Atchison & Smith (2023).
+
+    Table 12.1 of Atchison & Smith (2023) prints 1.95 for the size of P3 relative to P1. The traced size is 1.971,
+    as is the size from paraxial ray-transfer matrices with the surface values in Table A3.2 of Atchison & Smith
+    (2023), so the size of P3 is not compared.
+    """
+    eye = le_grand_eye()
+    apex_z = eye.cornea.apex_position.z
+    heights = {}
+    for image, (printed_distance, printed_size) in LE_GRAND_IMAGES.items():
+        path = purkinje_path(eye, image)
+        on_axis = image_of_a_distant_light(path, 0.0, apex_z - 50.0)
+        tilted = image_of_a_distant_light(path, PARAXIAL_ANGLE, apex_z - 50.0)
+        heights[image] = (tilted[0] - on_axis[0]) / PARAXIAL_ANGLE
+        assert on_axis[2] - apex_z == pytest.approx(printed_distance, abs=PRINTED_TO_TWO_DECIMALS)
+        if image != 3:
+            assert heights[image] / heights[1] == pytest.approx(printed_size, abs=PRINTED_TO_TWO_DECIMALS)
+
+
+# ---------------------------------------------------------------------------
+# The Purkinje images of a turning Le Grand eye
+# ---------------------------------------------------------------------------
+
+# The setup of Barry et al. (1997), in mm: the eye turns about a point of its axis this far behind the corneal
+# vertex, the limbus has this diameter, and the pupil has this diameter.
+BARRY_PIVOT_DEPTH = 13.6
+BARRY_LIMBUS_DIAMETER = 11.0
+BARRY_PUPIL_DIAMETER = 5.0
+# Distance in mm of the light and of the camera in front of the corneal vertex, and the eye rotations in degrees,
+# from which Table 2 of Barry et al. (1997) is fitted.
+TABLE_2_LIGHT_DISTANCE = 100000.0
+TABLE_2_CAMERA_DISTANCE = 500.0
+TABLE_2_ROTATIONS = np.linspace(-5.0, 5.0, 21)
+# Shift of P1, P3 and P4 in mm per degree of eye rotation, relative to the limbus center: the coefficients E, F and
+# G of Table 2 of Barry et al. (1997). The table prints magnitudes.
+TABLE_2_SHIFTS = {1: 0.09678, 3: 0.28014, 4: 0.01487}
+# Half a unit of the last decimal that Table 2 of Barry et al. (1997) prints.
+PRINTED_TO_FIVE_DECIMALS = 5e-6
+# Distance in mm of the light and of the camera in front of the corneal vertex, and the eye rotation in degrees, of
+# Fig. 3 of Barry et al. (1997).
+FIG_3_DISTANCE = 1000.0
+FIG_3_ROTATION = 5.0
+
+
+def turned_about_pivot(eye: Eye, point: np.ndarray, angle_deg: float) -> np.ndarray:
+    """An eye-local point turned about the vertical axis through the pivot of Barry et al. (1997)."""
+    angle = np.radians(angle_deg)
+    turn = np.array([[np.cos(angle), 0.0, np.sin(angle)], [0.0, 1.0, 0.0], [-np.sin(angle), 0.0, np.cos(angle)]])
+    pivot = np.array([0.0, 0.0, eye.cornea.apex_position.z + BARRY_PIVOT_DEPTH])
+    return pivot + turn @ (point - pivot)
+
+
+def limbal_position(eye: Eye, light_distance: float, camera_distance: float, rotation: float, image: int) -> float:
+    """Position in mm of a Purkinje image relative to the limbus center of a turned eye, as Barry et al. (1997) give it.
+
+    The eye turns by ``rotation`` degrees about the pivot. Here the light and the camera turn the other way about it,
+    which places them the same relative to the eye. The image is projected through the camera onto the plane
+    through the limbus center that is perpendicular to the line from the camera to the limbus center. The limbus
+    center lies on the corneal axis, sqrt(r^2 - (l/2)^2) in front of the center of curvature of the cornea, where r
+    is the corneal radius and l the limbus diameter (Barry et al., 1997, Fig. 4). The position is measured along the
+    plane toward the side to which a positive rotation turns the front of the eye.
+    """
+    apex_z = eye.cornea.apex_position.z
+    in_front_of_center = np.sqrt(LE_GRAND_CORNEA_FRONT_RADIUS**2 - (BARRY_LIMBUS_DIAMETER / 2) ** 2)
+    limbus_center = np.array([0.0, 0.0, apex_z + LE_GRAND_CORNEA_FRONT_RADIUS - in_front_of_center])
+    light = turned_about_pivot(eye, np.array([0.0, 0.0, apex_z - light_distance]), -rotation)
+    camera = turned_about_pivot(eye, np.array([0.0, 0.0, apex_z - camera_distance]), -rotation)
+    light_world, camera_world = to_world(eye, np.array([light, camera]))
+    points, found = find_purkinje_images(eye, light_world[None, :], camera_world, image)
+    assert found[0]
+    point = to_local(eye, points)[0]
+    toward_camera = (camera - limbus_center) / np.linalg.norm(camera - limbus_center)
+    scale = ((limbus_center - camera) @ toward_camera) / ((point - camera) @ toward_camera)
+    on_plane = camera + scale * (point - camera)
+    along_turn = np.cross([0.0, 1.0, 0.0], toward_camera)
+    return float((on_plane - limbus_center) @ (along_turn / np.linalg.norm(along_turn)))
+
+
+def test_shifts_of_the_images_with_eye_rotation_agree_with_table_2_of_barry_et_al_1997() -> None:
+    """P1, P3 and P4 of the Le Grand eye shift with eye rotation by the coefficients E, F and G of Barry et al. (1997).
+
+    Each coefficient is the slope of a line fitted to the positions at eye rotations from -5 to 5 degrees in steps
+    of 0.5 degrees, as in Table 2 of Barry et al. (1997).
+    """
+    eye = le_grand_eye()
+    eye.set_pupil_diameter(BARRY_PUPIL_DIAMETER)
+    for image, printed in TABLE_2_SHIFTS.items():
+        positions = [
+            limbal_position(eye, TABLE_2_LIGHT_DISTANCE, TABLE_2_CAMERA_DISTANCE, rotation, image)
+            for rotation in TABLE_2_ROTATIONS
+        ]
+        slope = np.polyfit(TABLE_2_ROTATIONS, positions, 1)[0]
+        assert abs(slope) == pytest.approx(printed, abs=PRINTED_TO_FIVE_DECIMALS)
+
+
+def test_p1_and_p3_move_against_the_eye_rotation_and_p4_with_it() -> None:
+    """Relative to the limbus center, P1 and P3 move against the eye rotation and P4 moves with it.
+
+    Barry et al. (1997) describe these directions for the setup of their Fig. 3: the Le Grand eye turned by 5
+    degrees, with the light and the camera 1000 mm in front of it. Their light is an arrow of 11 point lights, and
+    here one point light on the axis stands for it.
+    """
+    eye = le_grand_eye()
+    eye.set_pupil_diameter(BARRY_PUPIL_DIAMETER)
+    shift = {
+        image: limbal_position(eye, FIG_3_DISTANCE, FIG_3_DISTANCE, FIG_3_ROTATION, image)
+        - limbal_position(eye, FIG_3_DISTANCE, FIG_3_DISTANCE, 0.0, image)
+        for image in (1, 3, 4)
+    }
+    assert shift[1] < 0.0
+    assert shift[3] < 0.0
+    assert shift[4] > 0.0

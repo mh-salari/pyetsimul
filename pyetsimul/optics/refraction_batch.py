@@ -7,8 +7,9 @@ All N object points are solved together as numpy arrays -- a bisection for the i
 Newton step for the out-of-plane (aspheric) and two-surface corrections -- so the whole pupil boundary
 refracts in one pass.
 
-``find_refraction_surface_batch`` refracts once, at a single surface. ``find_refraction_stack_batch`` refracts through a stack
-of surfaces, such as the posterior and anterior surfaces of a cornea and a tear film. ``trace_path`` follows rays
+``find_refraction_surface_batch`` refracts once, at a single surface. ``find_ray_to_camera`` finds the ray from a start
+point through a path of surfaces to a camera, such as the path from the pupil through the posterior and anterior
+surfaces of a cornea, or the path of a Purkinje image into the eye and out again. ``trace_path`` follows rays
 through a path of surfaces, where each step refracts or reflects them.
 
 The inputs are numpy arrays. ``camera`` is ``(3,)`` and ``objects`` is ``(N, 3)``. A surface is a ``Surface`` object.
@@ -304,23 +305,26 @@ def trace_path(
 # ---------------------------------------------------------------------------
 
 
-def find_refraction_stack_batch(
-    camera: np.ndarray, objects: np.ndarray, stack: _SurfaceStack, n_start: float
+def find_ray_to_camera(
+    starts: np.ndarray,
+    first_directions: np.ndarray,
+    path: list[Refraction | Reflection],
+    n_start: RefractiveIndex,
+    camera: np.ndarray,
+    *,
+    gradient_method: str = DEFAULT_GRADIENT_METHOD,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Exit points on the outermost surface of a stack of refracting surfaces, for ``(N, 3)`` object points.
+    """End points of the rays that leave ``(N, 3)`` start points, follow a path of surfaces and reach a camera.
 
-    ``stack`` lists the surfaces from the object side outward, each with the refractive index of the medium in
-    front of it. ``n_start`` is the index of the medium the objects lie in.
-
-    Refraction at more than one surface has no formula for the exit point, so the direction in which a ray
-    leaves each object is searched. It is given by a 2D offset in the plane around the straight line from the
-    object to the camera. A Newton search with a finite-difference Jacobian moves the offset until the ray
-    that leaves the last surface passes through the camera. Returns the exit points, and an array that is True
-    where the search found one. The other rows hold NaN.
+    A path of more than one surface has no formula for the direction in which a ray must leave its start point,
+    so that direction is searched. It is given by a 2D offset in the plane perpendicular to the first guess in
+    ``first_directions``. A Newton search with a finite-difference Jacobian moves the offset until the ray that
+    leaves the last surface of the path passes through the camera. ``n_start`` is the refractive index where the
+    rays start, and ``gradient_method`` names the method for a gradient index on the path. Returns the points on
+    the last surface, and an array that is True where the search found a ray. The other rows hold NaN.
     """
-    n = objects.shape[0]
-    path = list(starmap(Refraction, stack))
-    base = unit_rows(camera[None, :] - objects)
+    n = starts.shape[0]
+    base = unit_rows(first_directions)
     up = np.broadcast_to(np.array([0.0, 0.0, 1.0]), base.shape)
     perp_a = _cross(base, up)
     deg = np.linalg.norm(perp_a, axis=-1) < 1e-9  # base parallel to +z: pick another reference axis
@@ -331,7 +335,7 @@ def find_refraction_stack_batch(
 
     def trace(offset: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         launch = base + offset[:, 0:1] * perp_a + offset[:, 1:2] * perp_b
-        return trace_path(objects, launch, path, n_start)
+        return trace_path(starts, launch, path, n_start, gradient_method=gradient_method)
 
     def residual(offset: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         # Two components of the exit ray's closest-approach miss to the camera, in a frame fixed to the ray.
@@ -381,9 +385,9 @@ def refract_rays_inward(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Trace ``(N, 3)`` rays that arrive from outside inward through a stack of refracting surfaces.
 
-    The inverse of the search in ``find_refraction_stack_batch``, with the same ``stack`` and ``n_start``: the
-    rays cross the surfaces in the opposite order, from the medium in front of the outermost surface into the
-    medium the objects lie in. Returns (points on the innermost surface, directions behind it, valid).
+    The inverse of the outward path from a pupil point, with the same ``stack`` and ``n_start``: the rays cross
+    the surfaces in the opposite order, from the medium in front of the outermost surface into the medium the
+    objects lie in. Returns (points on the innermost surface, directions behind it, valid).
     """
     surfaces = [surface for surface, _n_in_front in stack]
     # The medium behind each surface is the one in front of the next surface inward, and n_start for the innermost.

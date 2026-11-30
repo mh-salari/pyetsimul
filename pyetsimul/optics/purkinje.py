@@ -1,0 +1,145 @@
+"""The Purkinje images: the reflections of a light off the surfaces of the cornea and of the crystalline lens.
+
+P1 is the reflection off the front of the cornea, which is the glint. P2 is the reflection off the back of the
+cornea, P3 off the front of the lens and P4 off the back of the lens.
+"""
+
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from ..types.geometry import Position3D
+from .gradient_index import RefractiveIndex
+from .pupil_imaging import N_AIR
+from .refraction_batch import DEFAULT_GRADIENT_METHOD, Reflection, Refraction, find_ray_to_camera
+from .surfaces import Surface, unit_rows
+
+if TYPE_CHECKING:
+    from ..core.eye import Eye
+
+PURKINJE_IMAGES = (1, 2, 3, 4)
+_LENS_IMAGES = frozenset({3, 4})  # the Purkinje images that a lens reflects
+# The eye axis is followed from this distance in front of the eye-local origin, in mm, which lies in front of
+# every eye.
+_AXIS_START = -100.0
+
+
+def _surfaces_and_indices(eye: "Eye", with_lens: bool) -> tuple[list[Surface], list[RefractiveIndex]]:
+    """The surfaces of the cornea, and of the lens when asked, from the outside inward in eye-local coordinates.
+
+    The second list holds the refractive index behind each surface, except behind the back of the lens. Behind
+    the posterior surface of the cornea lies the aqueous humor. A cornea without a posterior surface has its
+    own index up to the lens.
+    """
+    cornea = eye.cornea
+    surfaces = list(cornea.surfaces_in_eye)
+    behind = [cornea.tear_refractive_index] if cornea.use_tear_film else []
+    behind.append(cornea.refractive_index)
+    if cornea.use_posterior_surface:
+        behind.append(eye.model.n_aqueous_humor)
+    if with_lens:
+        surfaces += eye.lens_surfaces
+        behind += eye.lens_refractive_indices
+    return surfaces, behind
+
+
+def purkinje_path(eye: "Eye", image: int) -> list[Refraction | Reflection]:
+    """The path of Purkinje image 1, 2, 3 or 4 as ``Refraction`` and ``Reflection`` steps for ``trace_path``.
+
+    The path is in eye-local coordinates. P1 is a single reflection off the front of the cornea. For P2, P3 and P4,
+    the ray refracts at each surface on its way into the eye, reflects off the back of the cornea, the front of the
+    lens or the back of the lens, and refracts at the same surfaces on its way out.
+
+    Raises:
+        ValueError: If ``image`` is not 1, 2, 3 or 4, P2 is asked of a cornea without a posterior surface, or P3
+            or P4 of an eye without a lens.
+
+    """
+    if image not in PURKINJE_IMAGES:
+        raise ValueError(f"image must be one of {PURKINJE_IMAGES}, got {image!r}.")
+    if image == 2 and not eye.cornea.use_posterior_surface:
+        raise ValueError("The cornea has no posterior surface, so the eye has no P2. Set use_posterior_surface.")
+    if image in _LENS_IMAGES and eye.lens is None:
+        raise ValueError(f"The eye has no lens, so it has no P{image}. Give its model one.")
+    surfaces, behind = _surfaces_and_indices(eye, with_lens=image in _LENS_IMAGES)
+    corneal_count = len(eye.cornea.surfaces_in_eye)
+    reflecting = {1: 0, 2: corneal_count - 1, 3: corneal_count, 4: len(surfaces) - 1}[image]
+    inward = [Refraction(surfaces[step], behind[step]) for step in range(reflecting)]
+    in_front = [N_AIR, *behind]
+    outward = [Refraction(surfaces[step], in_front[step]) for step in reversed(range(reflecting))]
+    return [*inward, Reflection(surfaces[reflecting]), *outward]
+
+
+def _first_directions(reflecting: Surface, lights: np.ndarray, camera: np.ndarray) -> np.ndarray:
+    """The first guess of the direction in which each ray leaves its light, in eye-local coordinates.
+
+    It aims at the point of the reflecting surface that lies, from the center of curvature of the surface, in the
+    direction that bisects the directions to the light and to the camera. A mirror without refraction reflects the
+    light to the camera near that point. A surface whose center lies behind it, seen from the front of the eye,
+    turns its convex side to the light, so the point lies toward the light from the center. A surface whose center
+    lies in front of it turns its concave side to the light, so the point lies away from the light. Where that
+    point does not exist, the guess aims at the point where the eye axis meets the surface.
+
+    Raises:
+        ValueError: If the eye axis does not meet the reflecting surface.
+
+    """
+    on_axis, meets = reflecting.intersect(np.array([[0.0, 0.0, _AXIS_START]]), np.array([[0.0, 0.0, 1.0]]))
+    if not meets[0]:
+        raise ValueError("The eye axis does not meet the reflecting surface.")
+    bisector = unit_rows(unit_rows(lights - reflecting.center) + unit_rows(camera - reflecting.center))
+    convex_toward_light = reflecting.center[2] > on_axis[0, 2]
+    points, found = reflecting.point_along(bisector if convex_toward_light else -bisector)
+    aims = np.where(found[:, None], points, on_axis)
+    return aims - lights
+
+
+def find_purkinje_images(
+    eye: "Eye",
+    light_positions: np.ndarray,
+    camera_position: np.ndarray,
+    image: int,
+    *,
+    gradient_method: str = DEFAULT_GRADIENT_METHOD,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Where a camera sees Purkinje image 1, 2, 3 or 4 of each of ``(N, 3)`` lights, in world coordinates.
+
+    The returned point lies on the ray that reaches the camera, where that ray leaves the outermost surface of the
+    eye, so it projects to the pixel where the camera sees the image. For P1 it is the point of reflection. P2, P3
+    and P4 are found with a search for the direction in which the ray leaves the light, into the eye and out
+    again to the camera. The first guess of each direction aims at the point where a mirror without refraction
+    would reflect the light to the camera.
+    ``gradient_method`` names the method for a gradient-index lens.
+
+    Returns the points as an ``(N, 3)`` array, and an array that is True where an image was found. The other
+    rows hold NaN.
+
+    Raises:
+        ValueError: If ``image`` is not 1, 2, 3 or 4, P2 is asked of a cornea without a posterior surface, or P3
+            or P4 of an eye without a lens.
+
+    """
+    path = purkinje_path(eye, image)
+    lights = np.atleast_2d(np.asarray(light_positions, dtype=float))
+    camera = np.asarray(camera_position, dtype=float)
+    if image == 1:
+        found_points = [
+            eye.cornea.find_reflection(Position3D(*light), Position3D(*camera), eye.trans) for light in lights
+        ]
+        found = np.array([point is not None for point in found_points])
+        points = np.array([
+            [point.x, point.y, point.z] if point is not None else [np.nan] * 3 for point in found_points
+        ])
+        return points, found
+
+    reflecting = path[len(path) // 2].surface
+    to_world = np.asarray(eye.trans)
+    to_local = np.linalg.inv(to_world)
+    lights_local = (np.column_stack([lights, np.ones(len(lights))]) @ to_local.T)[:, :3]
+    camera_local = (to_local @ np.append(camera, 1.0))[:3]
+    first_directions = _first_directions(reflecting, lights_local, camera_local[None, :])
+    points_local, found = find_ray_to_camera(
+        lights_local, first_directions, path, N_AIR, camera_local, gradient_method=gradient_method
+    )
+    points = (np.column_stack([points_local, np.ones(len(points_local))]) @ to_world.T)[:, :3]
+    return np.where(found[:, None], points, np.nan), found

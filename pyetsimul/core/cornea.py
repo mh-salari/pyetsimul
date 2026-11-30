@@ -5,13 +5,14 @@ Defines abstract and concrete cornea models (spherical, conic, toric) for anatom
 
 from abc import ABC, abstractmethod
 from dataclasses import InitVar, dataclass, field, fields
+from itertools import starmap
 
 import numpy as np
 
 from pyetsimul.log import info, table, warning
 
 from ..optics import reflections, refraction_batch
-from ..optics.surfaces import ConicSurface, SphereSurface, Surface
+from ..optics.surfaces import ConicSurface, PlacedSurface, SphereSurface, Surface
 from ..types import Direction3D, Point3D, Position3D, Ray, TransformationMatrix
 from .default_configs import CorneaDefaults
 
@@ -356,6 +357,23 @@ class Cornea(ABC):
         """
         return self._tear_surface() if self.use_tear_film else self.anterior_surface()
 
+    @property
+    def surfaces_in_eye(self) -> list[Surface]:
+        """The surfaces of the cornea from the outside inward, in eye-local coordinates.
+
+        These are the front surface of the tear film when the cornea has one, the anterior surface, and the
+        posterior surface when the cornea models it. The tilt of the cornea is applied.
+        """
+        surfaces = [self.anterior_surface()]
+        if self.use_tear_film:
+            surfaces.insert(0, self._tear_surface())
+        if self.use_posterior_surface:
+            surfaces.append(self.posterior_surface())
+        if not self._tilt_active():
+            return surfaces
+        trans = self.trans
+        return [PlacedSurface(surface, trans[:3, :3], trans[:3, 3]) for surface in surfaces]
+
     def _refracting_surfaces(
         self, n_outside: float, n_cornea: float, n_aqueous: float
     ) -> tuple[list[tuple[Surface, float]], float]:
@@ -502,7 +520,8 @@ class Cornea(ABC):
         """Corneal points where ``(N, 3)`` objects refract toward the camera, all in the cornea's own frame."""
         stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
         if len(stack) > 1:
-            return refraction_batch.find_refraction_stack_batch(camera, objects, stack, n_start)
+            path = list(starmap(refraction_batch.Refraction, stack))
+            return refraction_batch.find_ray_to_camera(objects, camera[None, :] - objects, path, n_start, camera)
         surface, n_in_front = stack[0]
         return refraction_batch.find_refraction_surface_batch(camera, objects, surface, n_in_front, n_start)
 
