@@ -363,13 +363,20 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   positions of the four images of a distant light and their sizes relative to P1 agree with Table 12.1 of Atchison &
   Smith (2023) to the printed decimals. The exception is the size of P3, which is 1.971 where Table 12.1 of Atchison &
   Smith (2023) prints 1.95. When the eye turns, P1, P3 and P4 move by the amounts per degree that Table 2 of Barry et
-  al. (1997) gives, to the printed decimals. The camera image does not show P2 to P4 yet, and the pupil and the edge
-  of the cornea do not block them yet.
+  al. (1997) gives, to the printed decimals. By default, an image of P3 or P4 is not found when the iris blocks its
+  ray on the way into the eye or out of it. `use_iris=False` turns this check off. The camera image does not show P2
+  to P4 yet, and the edge of the cornea does not block them yet.
 
 - **Changed: `find_refraction_stack_batch` is now `find_ray_to_camera`, which takes any path of surfaces.**
   `find_ray_to_camera(starts, first_directions, path, n_start, camera)` from `pyetsimul.optics.refraction_batch`
   finds the ray from each start point through a path of `Refraction` and `Reflection` steps to a camera. The first
-  guess of each direction is given, and a gradient index on the path is allowed.
+  guess of each direction is given, and a gradient index on the path is allowed. It also returns the direction in
+  which each ray leaves its start point, and raises an error for a path with an `Aperture`.
+
+- **Added: apertures in a ray path, and the pupil plane in eye coordinates.**
+  `Aperture(surface, outline)` from `pyetsimul.optics.refraction_batch` is a step for `trace_path` that stops every
+  ray crossing its plane outside its outline. `eye.pupil_boundary_in_eye` returns the pupil outline in eye
+  coordinates, with the pupil tilt applied, and `eye.pupil_normal` the normal of the pupil plane.
 
 ## [6.0.0] - 2026-11-15
 

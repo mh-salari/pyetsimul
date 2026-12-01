@@ -9,11 +9,12 @@ from itertools import starmap
 
 import numpy as np
 import numpy.testing as npt
+import pytest
 
 from pyetsimul.core.cornea import ConicCornea, SphericalCornea
 from pyetsimul.core.default_configs import EyeAnatomyDefaults
 from pyetsimul.optics import refraction_batch as rb
-from pyetsimul.optics.surfaces import ConicSurface, SphereSurface, unit_rows
+from pyetsimul.optics.surfaces import ConicSurface, PlaneSurface, SphereSurface, unit_rows
 from pyetsimul.types import Position3D
 
 N_AIR, N_CORNEA, N_AQ = 1.0, 1.376, 1.336
@@ -104,9 +105,10 @@ def _dual_forward_inverse(conic: bool) -> None:
         if not valid[0]:
             continue
         camera = exit_pt[0] + 400.0 * exit_dir[0]  # camera on the traced exit ray
-        pts, found = rb.find_ray_to_camera(obj, camera[None, :] - obj, outward, N_AQ, camera)
+        pts, launch, found = rb.find_ray_to_camera(obj, camera[None, :] - obj, outward, N_AQ, camera)
         assert found[0], "dual solver failed to invert a valid forward trace"
         npt.assert_allclose(pts[0], exit_pt[0], atol=1e-5)
+        npt.assert_allclose(launch[0], unit_rows(front - obj)[0], atol=1e-6)
         checked += 1
     assert checked >= 20, f"only {checked} forward-inverse cases succeeded"
 
@@ -135,3 +137,57 @@ def test_sphere_and_conic_with_k_0_refract_at_the_same_points() -> None:
     )
     npt.assert_array_equal(found_sphere, found_conic)
     npt.assert_allclose(on_conic[found_conic], on_sphere[found_sphere], atol=1e-10)
+
+
+# ---------------------------------------------------------------------------
+# Apertures
+# ---------------------------------------------------------------------------
+
+# An L-shaped opening in the plane z = 0, in mm. The square from (1, 1) to (2, 2) is cut out of its corner.
+L_SHAPE = np.array([
+    [0.0, 0.0, 0.0],
+    [2.0, 0.0, 0.0],
+    [2.0, 1.0, 0.0],
+    [1.0, 1.0, 0.0],
+    [1.0, 2.0, 0.0],
+    [0.0, 2.0, 0.0],
+])
+Z_PLANE = PlaneSurface(np.zeros(3), np.array([0.0, 0.0, -1.0]))
+
+
+def test_aperture_lets_through_the_rays_inside_its_outline_without_bending_them() -> None:
+    """Rays that meet the plane inside the L pass unbent; rays outside it, also in the cut-out corner, stop."""
+    aperture = rb.Aperture(Z_PLANE, L_SHAPE)
+    origins = np.array([[0.5, 0.5, -1.0], [1.5, 0.5, -1.0], [0.5, 1.5, -1.0], [1.5, 1.5, -1.0], [3.0, 0.5, -1.0]])
+    directions = np.tile([0.1, 0.0, 1.0], (len(origins), 1))
+    points, out, passes = rb.trace_path(origins, directions, [aperture], N_AIR)
+    npt.assert_array_equal(passes, [True, True, True, False, False])
+    npt.assert_allclose(points, origins + directions, atol=1e-12)
+    npt.assert_allclose(out, unit_rows(directions), atol=1e-12)
+
+
+def test_aperture_in_a_tilted_plane_uses_the_outline_on_that_plane() -> None:
+    """The same opening turned out of the plane z = 0 lets through the rays that meet it inside the outline."""
+    tilt = np.radians(30.0)
+    turn = np.array([[1.0, 0.0, 0.0], [0.0, np.cos(tilt), -np.sin(tilt)], [0.0, np.sin(tilt), np.cos(tilt)]])
+    plane = PlaneSurface(np.zeros(3), turn @ Z_PLANE.facing)
+    aperture = rb.Aperture(plane, L_SHAPE @ turn.T)
+    inside, corner = turn @ np.array([0.5, 1.5, 0.0]), turn @ np.array([1.5, 1.5, 0.0])
+    origins = np.array([inside, corner]) - np.array([0.0, 0.0, 1.0])
+    _, _, passes = rb.trace_path(origins, np.tile([0.0, 0.0, 1.0], (2, 1)), [aperture], N_AIR)
+    npt.assert_array_equal(passes, [True, False])
+
+
+def test_aperture_with_an_outline_off_its_plane_or_with_too_few_points_is_an_error() -> None:
+    """An outline must have at least 3 points, all on the plane."""
+    with pytest.raises(ValueError, match="lie on the plane"):
+        rb.Aperture(Z_PLANE, L_SHAPE + np.array([0.0, 0.0, 0.1]))
+    with pytest.raises(ValueError, match="at least 3 points"):
+        rb.Aperture(Z_PLANE, L_SHAPE[:2])
+
+
+def test_search_for_a_ray_to_the_camera_does_not_take_an_aperture() -> None:
+    """A path with an aperture is refused, because the search needs every ray to get through."""
+    path = [rb.Aperture(Z_PLANE, L_SHAPE), rb.Refraction(SphereSurface(np.array([0.0, 0.0, 10.0]), 7.8), N_CORNEA)]
+    with pytest.raises(ValueError, match="without apertures"):
+        rb.find_ray_to_camera(np.zeros((1, 3)), np.array([[0.0, 0.0, 1.0]]), path, N_AIR, np.array([0.0, 0.0, 50.0]))

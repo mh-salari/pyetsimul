@@ -306,3 +306,18 @@ def test_output_properties() -> None:
     radii = np.linalg.norm(pupil_boundary_points[:3, :] - pupil_center.reshape(-1, 1), axis=0)
     expected_radius = np.linalg.norm(np.array(e.pupil.x_pupil)[:3])
     assert np.allclose(radii, expected_radius, rtol=1e-12)
+
+
+def test_tilted_pupil_lies_in_the_plane_perpendicular_to_its_normal() -> None:
+    """The boundary of a tilted pupil lies in the plane through its center that is perpendicular to pupil_normal."""
+    eye = Eye(model=EyeModel(pupil_tilt_x_deg=12.0, pupil_tilt_y_deg=-7.0))
+    center = eye.pupil.pos_pupil
+    from_center = eye.pupil_boundary_in_eye[:3].T - np.array([center.x, center.y, center.z])
+    assert np.allclose(from_center @ eye.pupil_normal, 0.0, atol=1e-12)
+    assert np.isclose(np.linalg.norm(eye.pupil_normal), 1.0)
+    assert eye.pupil_normal[2] < 0.0
+
+
+def test_untilted_pupil_faces_along_the_optical_axis() -> None:
+    """Without a tilt, the normal of the pupil points out of the front of the eye along the optical axis."""
+    assert np.allclose(Eye().pupil_normal, [0.0, 0.0, -1.0])

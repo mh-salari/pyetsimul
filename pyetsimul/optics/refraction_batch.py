@@ -10,10 +10,11 @@ refracts in one pass.
 ``find_refraction_surface_batch`` refracts once, at a single surface. ``find_ray_to_camera`` finds the ray from a start
 point through a path of surfaces to a camera, such as the path from the pupil through the posterior and anterior
 surfaces of a cornea, or the path of a Purkinje image into the eye and out again. ``trace_path`` follows rays
-through a path of surfaces, where each step refracts or reflects them.
+through a path of surfaces, where each step refracts or reflects them, or lets them through an aperture.
 
 The inputs are numpy arrays. ``camera`` is ``(3,)`` and ``objects`` is ``(N, 3)``. A surface is a ``Surface`` object.
-Each public function returns ``(points (N, 3), valid (N,))``; rows with no real refraction path hold NaN.
+Each public function returns ``(N, 3)`` points and an ``(N,)`` array that is True where a ray was found; rows with no
+real refraction path hold NaN.
 """
 
 from dataclasses import dataclass
@@ -22,7 +23,7 @@ from itertools import starmap
 import numpy as np
 
 from .gradient_index import GradientIndex, RefractiveIndex
-from .surfaces import SphereSurface, Surface, unit_rows
+from .surfaces import PlaneSurface, SphereSurface, Surface, unit_rows
 
 # The refracting surfaces from the object side outward, each with the refractive index of the medium in front
 # of it.
@@ -37,6 +38,8 @@ _GRADIENT_MAX_PATH = 30.0  # a ray that has not reached the next surface after t
 _LANDING_CORRECTIONS = (
     6  # corrections of the length of the last step that place the end of a curved ray on the surface
 )
+_ON_PLANE_TOLERANCE = 1e-9  # largest distance in mm of a point of an aperture outline from its plane
+_MIN_OUTLINE_POINTS = 3  # the fewest points that enclose an opening
 
 
 def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -105,6 +108,63 @@ class Reflection:
     """
 
     surface: Surface
+
+
+@dataclass(frozen=True)
+class Aperture:
+    """A step of a path at which a ray passes through an opening in a plane, such as the pupil in the iris.
+
+    A ray that meets the plane inside the outline of the opening goes on without bending. A ray that meets it
+    outside the outline is stopped.
+
+    Attributes:
+        surface: The plane of the opening.
+        outline: The outline of the opening, as ``(N, 3)`` points on the plane in their order around it.
+
+    Raises:
+        ValueError: If the outline is not an ``(N, 3)`` array of at least 3 points, or a point of it lies off the
+            plane.
+
+    """
+
+    surface: PlaneSurface
+    outline: np.ndarray
+
+    def __post_init__(self) -> None:
+        """Check that the outline lies on the plane, and store it as an array."""
+        outline = np.asarray(self.outline, dtype=float)
+        if outline.ndim != 2 or outline.shape[1] != 3 or outline.shape[0] < _MIN_OUTLINE_POINTS:
+            raise ValueError(
+                f"outline must be an (N, 3) array of at least {_MIN_OUTLINE_POINTS} points, got shape {outline.shape}."
+            )
+        off_plane = np.abs((outline - self.surface.point) @ self.surface.facing)
+        if off_plane.max() > _ON_PLANE_TOLERANCE:
+            raise ValueError(f"The outline must lie on the plane, but a point lies {off_plane.max():.3g} mm off it.")
+        object.__setattr__(self, "outline", outline)
+
+    def contains(self, points: np.ndarray) -> np.ndarray:
+        """True for each of ``(M, 3)`` points on the plane that lies inside the outline.
+
+        The points and the outline are written in two directions along the plane. A point lies inside when a line
+        from it in one direction crosses the outline an odd number of times.
+        """
+        facing = self.surface.facing
+        helper = np.eye(3)[int(np.argmin(np.abs(facing)))]
+        along_a = unit_rows(_cross(facing[None, :], helper[None, :]))[0]
+        along_b = _cross(facing[None, :], along_a[None, :])[0]
+        axes = np.stack([along_a, along_b], axis=1)
+        flat_points = (points - self.surface.point) @ axes
+        corners = (self.outline - self.surface.point) @ axes
+        x, y = flat_points[:, 0:1], flat_points[:, 1:2]
+        x0, y0 = corners[:, 0], corners[:, 1]
+        x1, y1 = np.roll(x0, -1), np.roll(y0, -1)
+        straddles = (y0 > y) != (y1 > y)
+        rise = np.where(y1 != y0, y1 - y0, 1.0)
+        crosses = straddles & (x < x0 + (y - y0) * (x1 - x0) / rise)
+        return crosses.sum(axis=1) % 2 == 1
+
+
+PathStep = Refraction | Reflection | Aperture
 
 
 def _reflect_direction(incident: np.ndarray, normal: np.ndarray) -> np.ndarray:
@@ -254,7 +314,7 @@ def follow_rays_in_gradient(
 def trace_path(
     origins: np.ndarray,
     directions: np.ndarray,
-    path: list[Refraction | Reflection],
+    path: list[PathStep],
     n_start: RefractiveIndex,
     *,
     gradient_method: str = DEFAULT_GRADIENT_METHOD,
@@ -262,9 +322,10 @@ def trace_path(
     """Follow ``(N, 3)`` rays through the steps of a path.
 
     At each step a ray meets the surface of that step, at or in front of the point where it is, and is refracted
-    or reflected there. ``n_start`` is the refractive index where the rays start. A refractive index is one
-    number, or a ``GradientIndex``, in which a ray curves on its way to the next surface. Returns the points on the last
-    surface, the directions of the rays after it, and an array that is True for the rays that passed every step.
+    or reflected there, or passes an aperture. ``n_start`` is the refractive index where the rays start. A
+    refractive index is one number, or a ``GradientIndex``, in which a ray curves on its way to the next surface.
+    Returns the points on the last surface, the directions of the rays after it, and an array that is True for the
+    rays that passed every step.
 
     Two steps in a row must be on different surfaces, because a ray that starts on a surface meets that surface
     where it starts. ``gradient_method`` names the method by which a ray is advanced through a gradient index, one
@@ -286,13 +347,14 @@ def trace_path(
             )
         else:
             hit, meets = step.surface.intersect(point, direction)
-        normal = step.surface.normal(hit)
-        if isinstance(step, Reflection):
-            direction = _reflect_direction(direction, normal)
+        if isinstance(step, Aperture):
+            valid = valid & meets & step.contains(hit)
+        elif isinstance(step, Reflection):
+            direction = _reflect_direction(direction, step.surface.normal(hit))
             valid &= meets
         else:
             direction, refracts = _refract_direction(
-                direction, normal, _index_at(n_current, hit), _index_at(step.n_after, hit)
+                direction, step.surface.normal(hit), _index_at(n_current, hit), _index_at(step.n_after, hit)
             )
             valid = valid & meets & refracts
             n_current = step.n_after
@@ -313,16 +375,27 @@ def find_ray_to_camera(
     camera: np.ndarray,
     *,
     gradient_method: str = DEFAULT_GRADIENT_METHOD,
-) -> tuple[np.ndarray, np.ndarray]:
-    """End points of the rays that leave ``(N, 3)`` start points, follow a path of surfaces and reach a camera.
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The rays that leave ``(N, 3)`` start points, follow a path of surfaces and reach a camera.
 
     A path of more than one surface has no formula for the direction in which a ray must leave its start point,
     so that direction is searched. It is given by a 2D offset in the plane perpendicular to the first guess in
     ``first_directions``. A Newton search with a finite-difference Jacobian moves the offset until the ray that
     leaves the last surface of the path passes through the camera. ``n_start`` is the refractive index where the
-    rays start, and ``gradient_method`` names the method for a gradient index on the path. Returns the points on
-    the last surface, and an array that is True where the search found a ray. The other rows hold NaN.
+    rays start, and ``gradient_method`` names the method for a gradient index on the path.
+
+    The path has no aperture, because a stopped ray gives the search no direction to move in. A ray that the
+    search finds can be traced through apertures afterward with ``trace_path``.
+
+    Returns the points on the last surface, the unit directions in which the rays leave their start points, and
+    an array that is True where the search found a ray. The other rows hold NaN.
+
+    Raises:
+        ValueError: If the path has an aperture.
+
     """
+    if any(isinstance(step, Aperture) for step in path):
+        raise ValueError("find_ray_to_camera takes a path without apertures. Trace the found rays through them.")
     n = starts.shape[0]
     base = unit_rows(first_directions)
     up = np.broadcast_to(np.array([0.0, 0.0, 1.0]), base.shape)
@@ -333,9 +406,11 @@ def find_ray_to_camera(
     perp_a = unit_rows(perp_a)
     perp_b = _cross(base, perp_a)
 
+    def launch(offset: np.ndarray) -> np.ndarray:
+        return base + offset[:, 0:1] * perp_a + offset[:, 1:2] * perp_b
+
     def trace(offset: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        launch = base + offset[:, 0:1] * perp_a + offset[:, 1:2] * perp_b
-        return trace_path(starts, launch, path, n_start, gradient_method=gradient_method)
+        return trace_path(starts, launch(offset), path, n_start, gradient_method=gradient_method)
 
     def residual(offset: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         # Two components of the exit ray's closest-approach miss to the camera, in a frame fixed to the ray.
@@ -376,8 +451,7 @@ def find_ray_to_camera(
     ep, _edir, ok = trace(offset)
     r, _ = residual(offset)
     valid = ok & (np.linalg.norm(r, axis=-1) < _LAUNCH_ACCEPTED_MISS)
-    ep = np.where(valid[:, None], ep, np.nan)
-    return ep, valid
+    return np.where(valid[:, None], ep, np.nan), np.where(valid[:, None], unit_rows(launch(offset)), np.nan), valid
 
 
 def refract_rays_inward(

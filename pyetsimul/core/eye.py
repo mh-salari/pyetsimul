@@ -669,6 +669,40 @@ class Eye:
     # ---------------------------------------------------------------------------
 
     @property
+    def _pupil_slopes(self) -> tuple[float, float]:
+        """The change in depth of the tilted pupil plane per mm along x and per mm along y, in eye-local coordinates."""
+        return float(np.tan(np.radians(self.model.pupil_tilt_x_deg))), float(
+            np.tan(np.radians(self.model.pupil_tilt_y_deg))
+        )
+
+    @property
+    def pupil_boundary_in_eye(self) -> np.ndarray:
+        """The boundary points of the pupil in eye-local coordinates, on the tilted pupil plane.
+
+        The tilt of the model moves each point in depth in proportion to its distance from the pupil center along
+        x and along y. The plane is fixed to the eye and turns with it.
+
+        Returns:
+            (4, N) array of homogeneous points, one column for each point.
+
+        """
+        points = self.pupil.boundary_points
+        slope_x, slope_y = self._pupil_slopes
+        center = self.pupil.pos_pupil
+        points[2, :] += (points[0, :] - center.x) * slope_x + (points[1, :] - center.y) * slope_y
+        return points
+
+    @property
+    def pupil_normal(self) -> np.ndarray:
+        """Unit vector perpendicular to the pupil plane, in eye-local coordinates.
+
+        It points out of the front of the eye, along the optical axis when the pupil is not tilted.
+        """
+        slope_x, slope_y = self._pupil_slopes
+        normal = np.array([slope_x, slope_y, -1.0])
+        return normal / np.linalg.norm(normal)
+
+    @property
     def pupil_boundary_in_world(self) -> np.ndarray:
         """The boundary points of the pupil in world coordinates.
 
@@ -676,22 +710,7 @@ class Eye:
             (4, N) array of homogeneous points, one column for each point.
 
         """
-        # Get pupil boundary points from pupil object
-        pupil_points = self.pupil.boundary_points
-
-        # Tilt the pupil plane (z-shear about the pupil center) before the world transform, so the disc is
-        # eye-fixed and rotates with gaze. A flat plane keeps every point at pos_pupil.z; the shear gives
-        # each point a z-offset linear in its in-plane offset from the center.
-        if self.model.pupil_tilt_x_deg or self.model.pupil_tilt_y_deg:
-            cx, cy = self.pupil.pos_pupil.x, self.pupil.pos_pupil.y
-            dx = pupil_points[0, :] - cx
-            dy = pupil_points[1, :] - cy
-            pupil_points[2, :] += dx * np.tan(np.radians(self.model.pupil_tilt_x_deg)) + dy * np.tan(
-                np.radians(self.model.pupil_tilt_y_deg)
-            )
-
-        # Transform to world coordinates
-        return np.asarray(self.trans) @ pupil_points
+        return np.asarray(self.trans) @ self.pupil_boundary_in_eye
 
     @property
     def anterior_chamber_depth(self) -> float:

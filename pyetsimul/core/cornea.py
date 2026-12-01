@@ -521,7 +521,10 @@ class Cornea(ABC):
         stack, n_start = self._refracting_surfaces(n_outside, n_cornea, n_aqueous)
         if len(stack) > 1:
             path = list(starmap(refraction_batch.Refraction, stack))
-            return refraction_batch.find_ray_to_camera(objects, camera[None, :] - objects, path, n_start, camera)
+            points, _directions, valid = refraction_batch.find_ray_to_camera(
+                objects, camera[None, :] - objects, path, n_start, camera
+            )
+            return points, valid
         surface, n_in_front = stack[0]
         return refraction_batch.find_refraction_surface_batch(camera, objects, surface, n_in_front, n_start)
 

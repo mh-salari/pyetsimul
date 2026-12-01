@@ -131,7 +131,7 @@ def test_lights_found_together_are_found_as_one_by_one(image: int) -> None:
 
 
 def test_without_refraction_p3_vanishes_where_its_ray_would_miss_the_lens() -> None:
-    """With the index 1 everywhere, P3 is found up to the angle at which its ray reaches the edge of the lens.
+    """With the index 1 everywhere and no iris, P3 is found up to the angle at which its ray reaches the edge of the lens.
 
     The ray of P3 to a light at the camera meets the front of the lens head-on, so it runs straight toward the center
     of curvature of that surface. It meets the surface at R sin(angle) from the axis, where R is the radius of the
@@ -143,9 +143,53 @@ def test_without_refraction_p3_vanishes_where_its_ray_would_miss_the_lens() -> N
     limit = np.degrees(np.arcsin(eye.lens.diameter / 2 / LENS_FRONT_RADIUS))
     for angle, reaches in ((limit - ANGLE_MARGIN, True), (limit + ANGLE_MARGIN, False)):
         light = about_axis_point(eye, center_z, angle)
-        points, found = find_purkinje_images(eye, light[None, :], light, 3)
+        points, found = find_purkinje_images(eye, light[None, :], light, 3, use_iris=False)
         assert found[0] == reaches
     assert np.isnan(points).all()
+
+
+@pytest.mark.parametrize(
+    ("image", "center_behind_pupil", "diameter"),
+    [(3, LENS_FRONT_RADIUS, 4.0), (4, LENS_THICKNESS + LENS_BACK_RADIUS, 2.0)],
+    ids=["P3", "P4"],
+)
+def test_without_refraction_the_iris_hides_an_image_once_its_ray_crosses_the_pupil_plane_outside_the_pupil(
+    image: int, center_behind_pupil: float, diameter: float
+) -> None:
+    """With the index 1 everywhere, the iris hides P3 or P4 beyond the angle at which its ray meets the iris.
+
+    The ray to a light at the camera meets the reflecting surface head-on, so it runs straight through the center of
+    curvature of that surface. It crosses the pupil plane at d tan(angle) from the axis, where d is the distance from
+    the pupil plane to that center and the angle is that of the light about the center. The iris hides the image
+    once this exceeds the pupil radius. The pupil plane and the front vertex of the lens both lie the anterior
+    chamber depth behind the corneal apex, so the center of curvature of the front of the lens lies 10.2 mm behind
+    the pupil plane and that of the back of the lens 2 mm in front of it.
+    """
+    eye = no_refraction_eye()
+    eye.set_pupil_diameter(diameter)
+    center_z = eye.cornea.apex_position.z + eye.anterior_chamber_depth + center_behind_pupil
+    limit = np.degrees(np.arctan(diameter / 2 / abs(center_behind_pupil)))
+    for angle, visible in ((limit - ANGLE_MARGIN, True), (limit + ANGLE_MARGIN, False)):
+        light = about_axis_point(eye, center_z, angle)
+        points, found = find_purkinje_images(eye, light[None, :], light, image)
+        _, found_without_iris = find_purkinje_images(eye, light[None, :], light, image, use_iris=False)
+        assert found[0] == visible
+        assert found_without_iris[0]
+    assert np.isnan(points).all()
+
+
+@pytest.mark.parametrize("image", [3, 4])
+@pytest.mark.parametrize("diameter", [2.0, 6.0])
+def test_iris_does_not_hide_an_image_on_the_axis(image: int, diameter: float) -> None:
+    """In an eye that is symmetric about its axis, the ray of P3 or P4 of a light on the axis passes any pupil.
+
+    With the light and the camera on the axis, the ray runs along the axis and crosses the pupil at its center.
+    """
+    eye = Eye(model=EyeModel(cornea_tilt=UNTILTED_CORNEA, off_axis_pupil=OffAxisPupilConfig(enabled=False)))
+    eye.set_pupil_diameter(diameter)
+    on_axis = in_front(eye, 0.0)
+    _, found = find_purkinje_images(eye, on_axis[None, :], on_axis, image)
+    assert found[0]
 
 
 def test_purkinje_image_that_the_eye_does_not_have_is_an_error() -> None:

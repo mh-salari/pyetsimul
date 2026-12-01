@@ -11,8 +11,16 @@ import numpy as np
 from ..types.geometry import Position3D
 from .gradient_index import RefractiveIndex
 from .pupil_imaging import N_AIR
-from .refraction_batch import DEFAULT_GRADIENT_METHOD, Reflection, Refraction, find_ray_to_camera
-from .surfaces import Surface, unit_rows
+from .refraction_batch import (
+    DEFAULT_GRADIENT_METHOD,
+    Aperture,
+    PathStep,
+    Reflection,
+    Refraction,
+    find_ray_to_camera,
+    trace_path,
+)
+from .surfaces import PlaneSurface, Surface, unit_rows
 
 if TYPE_CHECKING:
     from ..core.eye import Eye
@@ -43,12 +51,23 @@ def _surfaces_and_indices(eye: "Eye", with_lens: bool) -> tuple[list[Surface], l
     return surfaces, behind
 
 
-def purkinje_path(eye: "Eye", image: int) -> list[Refraction | Reflection]:
-    """The path of Purkinje image 1, 2, 3 or 4 as ``Refraction`` and ``Reflection`` steps for ``trace_path``.
+def _pupil_aperture(eye: "Eye") -> Aperture:
+    """The pupil as an opening in the iris, in eye-local coordinates."""
+    center = eye.pupil.pos_pupil
+    plane = PlaneSurface(np.array([center.x, center.y, center.z]), eye.pupil_normal)
+    return Aperture(plane, eye.pupil_boundary_in_eye[:3].T)
+
+
+def purkinje_path(eye: "Eye", image: int, *, use_iris: bool = True) -> list[PathStep]:
+    """The path of Purkinje image 1, 2, 3 or 4 as steps for ``trace_path``.
 
     The path is in eye-local coordinates. P1 is a single reflection off the front of the cornea. For P2, P3 and P4,
     the ray refracts at each surface on its way into the eye, reflects off the back of the cornea, the front of the
     lens or the back of the lens, and refracts at the same surfaces on its way out.
+
+    The ray of P3 or P4 passes the pupil between the cornea and the lens, once on its way in and once on its way
+    out. With ``use_iris`` the path has the pupil as an ``Aperture`` step at both places, so a ray that meets the
+    iris is stopped.
 
     Raises:
         ValueError: If ``image`` is not 1, 2, 3 or 4, P2 is asked of a cornea without a posterior surface, or P3
@@ -64,9 +83,13 @@ def purkinje_path(eye: "Eye", image: int) -> list[Refraction | Reflection]:
     surfaces, behind = _surfaces_and_indices(eye, with_lens=image in _LENS_IMAGES)
     corneal_count = len(eye.cornea.surfaces_in_eye)
     reflecting = {1: 0, 2: corneal_count - 1, 3: corneal_count, 4: len(surfaces) - 1}[image]
-    inward = [Refraction(surfaces[step], behind[step]) for step in range(reflecting)]
+    inward: list[PathStep] = [Refraction(surfaces[step], behind[step]) for step in range(reflecting)]
     in_front = [N_AIR, *behind]
-    outward = [Refraction(surfaces[step], in_front[step]) for step in reversed(range(reflecting))]
+    outward: list[PathStep] = [Refraction(surfaces[step], in_front[step]) for step in reversed(range(reflecting))]
+    if use_iris and image in _LENS_IMAGES:
+        pupil = _pupil_aperture(eye)
+        inward.insert(corneal_count, pupil)
+        outward.insert(len(outward) - corneal_count, pupil)
     return [*inward, Reflection(surfaces[reflecting]), *outward]
 
 
@@ -100,6 +123,7 @@ def find_purkinje_images(
     camera_position: np.ndarray,
     image: int,
     *,
+    use_iris: bool = True,
     gradient_method: str = DEFAULT_GRADIENT_METHOD,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Where a camera sees Purkinje image 1, 2, 3 or 4 of each of ``(N, 3)`` lights, in world coordinates.
@@ -111,6 +135,9 @@ def find_purkinje_images(
     would reflect the light to the camera.
     ``gradient_method`` names the method for a gradient-index lens.
 
+    With ``use_iris``, an image of P3 or P4 whose ray meets the iris on its way in or out is not found. Without it
+    the iris is ignored. The images that the iris hides are those found without ``use_iris`` and not with it.
+
     Returns the points as an ``(N, 3)`` array, and an array that is True where an image was found. The other
     rows hold NaN.
 
@@ -119,7 +146,7 @@ def find_purkinje_images(
             or P4 of an eye without a lens.
 
     """
-    path = purkinje_path(eye, image)
+    path = purkinje_path(eye, image, use_iris=False)
     lights = np.atleast_2d(np.asarray(light_positions, dtype=float))
     camera = np.asarray(camera_position, dtype=float)
     if image == 1:
@@ -138,8 +165,17 @@ def find_purkinje_images(
     lights_local = (np.column_stack([lights, np.ones(len(lights))]) @ to_local.T)[:, :3]
     camera_local = (to_local @ np.append(camera, 1.0))[:3]
     first_directions = _first_directions(reflecting, lights_local, camera_local[None, :])
-    points_local, found = find_ray_to_camera(
+    points_local, directions, found = find_ray_to_camera(
         lights_local, first_directions, path, N_AIR, camera_local, gradient_method=gradient_method
     )
+    if use_iris and image in _LENS_IMAGES and found.any():
+        _, _, passes = trace_path(
+            lights_local[found],
+            directions[found],
+            purkinje_path(eye, image),
+            N_AIR,
+            gradient_method=gradient_method,
+        )
+        found[found] = passes
     points = (np.column_stack([points_local, np.ones(len(points_local))]) @ to_world.T)[:, :3]
     return np.where(found[:, None], points, np.nan), found
