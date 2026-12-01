@@ -4,7 +4,7 @@ Provides structured dataclasses for imaging operations to replace
 the Dict[str, Any] pattern with type-safe alternatives.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -21,6 +21,9 @@ class CameraImage:
     pupil_center: Point2D | None  # Pupil center position
     resolution: Point2D  # Camera resolution
     glint_sizes_px: list[float | None] | None = None  # Glint diameters in pixels for each light
+    # Positions of Purkinje images 2, 3 and 4, keyed by the image number, with one entry for each light. An entry
+    # is None where the camera does not see the image. P1 is in corneal_reflections.
+    purkinje_reflections: dict[int, list[Point2D | None]] = field(default_factory=dict)
 
     @classmethod
     def empty(cls, resolution: Point2D, num_lights: int) -> "CameraImage":

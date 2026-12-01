@@ -51,6 +51,11 @@ def _surfaces_and_indices(eye: "Eye", with_lens: bool) -> tuple[list[Surface], l
     return surfaces, behind
 
 
+def _transform(matrix: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """``(N, 3)`` points carried by a 4x4 homogeneous transformation."""
+    return (np.column_stack([points, np.ones(len(points))]) @ matrix.T)[:, :3]
+
+
 def _pupil_aperture(eye: "Eye") -> Aperture:
     """The pupil as an opening in the iris, in eye-local coordinates."""
     center = eye.pupil.pos_pupil
@@ -135,8 +140,10 @@ def find_purkinje_images(
     would reflect the light to the camera.
     ``gradient_method`` names the method for a gradient-index lens.
 
-    With ``use_iris``, an image of P3 or P4 whose ray meets the iris on its way in or out is not found. Without it
-    the iris is ignored. The images that the iris hides are those found without ``use_iris`` and not with it.
+    An image is found only if its ray enters and leaves the cornea in front of the limbus and where the eyelid does
+    not cover it. For P1 the ray enters and leaves at the same point. With ``use_iris``, an image of P3 or P4 whose
+    ray meets the iris on its way in or out is not found. Without it the iris is ignored. The images that the iris
+    hides are those found without ``use_iris`` and not with it.
 
     Returns the points as an ``(N, 3)`` array, and an array that is True where an image was found. The other
     rows hold NaN.
@@ -153,21 +160,25 @@ def find_purkinje_images(
         found_points = [
             eye.cornea.find_reflection(Position3D(*light), Position3D(*camera), eye.trans) for light in lights
         ]
-        found = np.array([point is not None for point in found_points])
         points = np.array([
             [point.x, point.y, point.z] if point is not None else [np.nan] * 3 for point in found_points
         ])
-        return points, found
+        found = eye.points_on_visible_cornea(points)
+        return np.where(found[:, None], points, np.nan), found
 
     reflecting = path[len(path) // 2].surface
     to_world = np.asarray(eye.trans)
-    to_local = np.linalg.inv(to_world)
-    lights_local = (np.column_stack([lights, np.ones(len(lights))]) @ to_local.T)[:, :3]
-    camera_local = (to_local @ np.append(camera, 1.0))[:3]
+    lights_local = _transform(np.linalg.inv(to_world), lights)
+    camera_local = _transform(np.linalg.inv(to_world), camera[None, :])[0]
     first_directions = _first_directions(reflecting, lights_local, camera_local[None, :])
     points_local, directions, found = find_ray_to_camera(
         lights_local, first_directions, path, N_AIR, camera_local, gradient_method=gradient_method
     )
+    if found.any():
+        entries, _, _ = trace_path(lights_local[found], directions[found], path[:1], N_AIR)
+        enters = eye.points_on_visible_cornea(_transform(to_world, entries))
+        leaves = eye.points_on_visible_cornea(_transform(to_world, points_local[found]))
+        found[found] = enters & leaves
     if use_iris and image in _LENS_IMAGES and found.any():
         _, _, passes = trace_path(
             lights_local[found],
@@ -177,5 +188,4 @@ def find_purkinje_images(
             gradient_method=gradient_method,
         )
         found[found] = passes
-    points = (np.column_stack([points_local, np.ones(len(points_local))]) @ to_world.T)[:, :3]
-    return np.where(found[:, None], points, np.nan), found
+    return np.where(found[:, None], _transform(to_world, points_local), np.nan), found

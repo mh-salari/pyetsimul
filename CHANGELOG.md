@@ -364,8 +364,8 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   Smith (2023) to the printed decimals. The exception is the size of P3, which is 1.971 where Table 12.1 of Atchison &
   Smith (2023) prints 1.95. When the eye turns, P1, P3 and P4 move by the amounts per degree that Table 2 of Barry et
   al. (1997) gives, to the printed decimals. By default, an image of P3 or P4 is not found when the iris blocks its
-  ray on the way into the eye or out of it. `use_iris=False` turns this check off. The camera image does not show P2
-  to P4 yet, and the edge of the cornea does not block them yet.
+  ray on the way into the eye or out of it. `use_iris=False` turns this check off. An image is also not found when
+  its ray enters or leaves the cornea beyond the limbus or under the eyelid.
 
 - **Changed: `find_refraction_stack_batch` is now `find_ray_to_camera`, which takes any path of surfaces.**
   `find_ray_to_camera(starts, first_directions, path, n_start, camera)` from `pyetsimul.optics.refraction_batch`
@@ -377,6 +377,13 @@ version 6.0.0 on, the entries of a version are in the order in which the changes
   `Aperture(surface, outline)` from `pyetsimul.optics.refraction_batch` is a step for `trace_path` that stops every
   ray crossing its plane outside its outline. `eye.pupil_boundary_in_eye` returns the pupil outline in eye
   coordinates, with the pupil tilt applied, and `eye.pupil_normal` the normal of the pupil plane.
+
+- **Added: P2, P3 and P4 in the camera image.**
+  `camera.take_image(eye, lights, purkinje_images=(2, 3, 4))` returns the pixel positions of the Purkinje images
+  asked for in `CameraImage.purkinje_reflections`, keyed by image number, with None for an image the camera does
+  not see. When the eye turns, P1, P3 and P4 move in the image by the amounts per degree that Table 2 of Barry et
+  al. (1997) gives. The camera-view plot draws P2, P3 and P4, each with its own marker. Glint noise and glint size
+  apply to P1 only.
 
 ## [6.0.0] - 2026-11-15
 

@@ -1,6 +1,7 @@
 """Draw what a camera sees of one or more eyes.
 
-Shows the pupil outline, the pupil center, and the corneal reflections (glints) in image-pixel coordinates.
+Shows the pupil outline, the pupil center, the corneal reflections (glints), and the Purkinje images P2 to P4 that
+an image holds, in image-pixel coordinates.
 """
 
 from typing import TYPE_CHECKING
@@ -14,10 +15,16 @@ from ..core import Camera
 from ..types import CameraImage
 from .plot_config import create_plot_config
 
+# Marker of each reflection in the camera view: the glint (P1) and Purkinje images 2, 3 and 4.
+_REFLECTION_MARKERS = {1: "*", 2: "o", 3: "s", 4: "^"}
 
-def _draw_glint(ax: "Axes", x: float, y: float, color: str, label: str, alpha: float, size: float) -> None:
-    """Draw one glint at (x, y) as a star in the given color."""
-    ax.scatter(x, y, color=color, s=size, marker="*", edgecolor="none", zorder=3, label=label, alpha=alpha)
+
+def _draw_reflection(
+    ax: "Axes", x: float, y: float, image: int, color: str, label: str, alpha: float, size: float
+) -> None:
+    """Draw one reflection at (x, y) with the marker of its Purkinje image, in the given color."""
+    marker = _REFLECTION_MARKERS[image]
+    ax.scatter(x, y, color=color, s=size, marker=marker, edgecolor="none", zorder=3, label=label, alpha=alpha)
 
 
 def _glint_color(override: str | None, light_colors: list[str], cr_idx: int) -> str:
@@ -180,7 +187,21 @@ def plot_camera_view_of_eye(
                     continue
                 has_valid_data = True
                 glint_color = _glint_color(glint_override, light_colors, cr_idx)
-                _draw_glint(ax2, reflection.x, reflection.y, glint_color, f"Glint {cr_idx + 1}", alpha, marker_size)
+                _draw_reflection(
+                    ax2, reflection.x, reflection.y, 1, glint_color, f"Glint {cr_idx + 1}", alpha, marker_size
+                )
+                feature_x.append(reflection.x)
+                feature_y.append(reflection.y)
+
+        # Purkinje images 2, 3 and 4 take their light's color, as the glints do, and a marker of their own.
+        for image, reflections in camera_image.purkinje_reflections.items():
+            for light_idx, reflection in enumerate(reflections):
+                if reflection is None:
+                    continue
+                has_valid_data = True
+                color = _glint_color(glint_override, light_colors, light_idx)
+                label = f"P{image} {light_idx + 1}"
+                _draw_reflection(ax2, reflection.x, reflection.y, image, color, label, alpha, marker_size)
                 feature_x.append(reflection.x)
                 feature_y.append(reflection.y)
 

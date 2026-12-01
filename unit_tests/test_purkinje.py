@@ -3,12 +3,15 @@
 import numpy as np
 import numpy.testing as npt
 import pytest
+from scipy.optimize import brentq
 
+from pyetsimul.core.camera import Camera
 from pyetsimul.core.cornea import ConicCornea
 from pyetsimul.core.corneal_tilt import CornealTilt
 from pyetsimul.core.eye import Eye
 from pyetsimul.core.eye_model import EyeModel
 from pyetsimul.core.lens import CustomConicLens, LeGrandLens
+from pyetsimul.core.light import Light
 from pyetsimul.core.off_axis_pupil import OffAxisPupilConfig
 from pyetsimul.optics.purkinje import find_purkinje_images, purkinje_path
 from pyetsimul.optics.reflections import find_reflection
@@ -26,6 +29,8 @@ LENS_BACK_RADIUS = -6.0
 LENS_THICKNESS = 4.0
 # Degrees on either side of a closed-form limit at which a test looks for an image.
 ANGLE_MARGIN = 0.2
+# Angles in degrees between which the closed-form limit for the limbus is searched.
+LIMBUS_SEARCH_DEG = (10.0, 60.0)
 
 
 def to_world(eye: Eye, local: np.ndarray) -> np.ndarray:
@@ -192,6 +197,72 @@ def test_iris_does_not_hide_an_image_on_the_axis(image: int, diameter: float) ->
     assert found[0]
 
 
+def test_without_refraction_p3_is_not_found_once_its_ray_from_the_light_enters_beyond_the_limbus() -> None:
+    """With the index 1 everywhere and no iris, P3 vanishes when its ray in from the light crosses the limbus.
+
+    The light and the camera are placed so that the ray of P3 reflects off the front of the lens at the angle a/2
+    about its center of curvature, with the ray in from the light at the angle a to the axis and the ray out to the
+    camera parallel to the axis. The normal of the surface bisects the two rays, so this is the point of reflection.
+    The ray out crosses the cornea R sin(a/2) from the axis, inside the limbus, where R is the radius of the front
+    of the lens. The ray in reaches the depth of the limbus at R sin(a/2) + (z - L) tan(a) from the axis, where z
+    is the depth of the point of reflection and L the depth at which the anterior conic of the cornea is as wide as
+    the limbus. P3 is found below the angle at which this equals the limbus radius and not above it.
+    """
+    eye = no_refraction_eye()
+    radius, conic, limbus_radius = eye.cornea.anterior_radius, eye.cornea.anterior_k, eye.cornea.limbus_diameter / 2
+    limbus_depth = (radius - np.sqrt(radius**2 - (1 + conic) * limbus_radius**2)) / (1 + conic)
+    center_depth = eye.anterior_chamber_depth + LENS_FRONT_RADIUS
+
+    def reflection_point(angle: float) -> np.ndarray:
+        half = angle / 2
+        return np.array([LENS_FRONT_RADIUS * np.sin(half), 0.0, center_depth - LENS_FRONT_RADIUS * np.cos(half)])
+
+    def beyond_limbus(angle: float) -> float:
+        point = reflection_point(angle)
+        return point[0] + (point[2] - limbus_depth) * np.tan(angle) - limbus_radius
+
+    limit = brentq(beyond_limbus, np.radians(LIMBUS_SEARCH_DEG[0]), np.radians(LIMBUS_SEARCH_DEG[1]))
+    assert reflection_point(limit)[0] < limbus_radius
+    apex = np.array([0.0, 0.0, eye.cornea.apex_position.z])
+    for angle_deg, enters in ((np.degrees(limit) - ANGLE_MARGIN, True), (np.degrees(limit) + ANGLE_MARGIN, False)):
+        angle = np.radians(angle_deg)
+        point = apex + reflection_point(angle)
+        light = point + DISTANCE * np.array([np.sin(angle), 0.0, -np.cos(angle)])
+        camera = point + DISTANCE * np.array([0.0, 0.0, -1.0])
+        light_world, camera_world = to_world(eye, np.array([light, camera]))
+        _, found = find_purkinje_images(eye, light_world[None, :], camera_world, 3, use_iris=False)
+        assert found[0] == enters
+
+
+def test_closed_eyelid_hides_every_purkinje_image() -> None:
+    """With the eyelid closed, the camera sees no Purkinje image of a light on the axis, and with it open all four."""
+    eye = Eye(model=EyeModel(cornea_tilt=UNTILTED_CORNEA, fovea_displacement=False, eyelid_enabled=True))
+    eye.set_rest_orientation_at_target(Position3D(*in_front(eye, 0.0)))
+    on_axis = in_front(eye, 0.0)
+    camera = Camera()
+    camera.position = Position3D(*on_axis)
+    camera.point_at(Position3D(*to_world(eye, np.array([[0.0, 0.0, eye.cornea.apex_position.z]]))[0]))
+    lights = [Light(position=Position3D(*on_axis))]
+    picture = camera.take_image(eye, lights, purkinje_images=(2, 3, 4))
+    assert picture.corneal_reflections[0] is not None
+    assert all(picture.purkinje_reflections[image][0] is not None for image in (2, 3, 4))
+    eye.eyelid.openness = 0.0
+    with pytest.warns(UserWarning, match="No refracted pupil points"):
+        picture = camera.take_image(eye, lights, purkinje_images=(2, 3, 4))
+    assert picture.corneal_reflections[0] is None
+    assert all(picture.purkinje_reflections[image][0] is None for image in (2, 3, 4))
+
+
+def test_camera_finds_only_purkinje_images_2_3_and_4_and_only_of_lights() -> None:
+    """P1 is the glint, so take_image takes Purkinje images 2, 3 and 4 only, and only with lights."""
+    eye = Eye()
+    camera = Camera()
+    with pytest.raises(ValueError, match="2, 3 or 4"):
+        camera.take_image(eye, [Light(position=Position3D(*in_front(eye, 0.0)))], purkinje_images=(1,))
+    with pytest.raises(ValueError, match="needs lights"):
+        camera.take_image(eye, None, purkinje_images=(4,))
+
+
 def test_purkinje_image_that_the_eye_does_not_have_is_an_error() -> None:
     """Only P1 to P4 exist, P2 needs a posterior surface of the cornea, and P3 and P4 need a lens."""
     eye = Eye()
@@ -317,21 +388,33 @@ def turned_about_pivot(eye: Eye, point: np.ndarray, angle_deg: float) -> np.ndar
     return pivot + turn @ (point - pivot)
 
 
-def limbal_position(eye: Eye, light_distance: float, camera_distance: float, rotation: float, image: int) -> float:
-    """Position in mm of a Purkinje image relative to the limbus center of a turned eye, as Barry et al. (1997) give it.
+def barry_setup(
+    eye: Eye, light_distance: float, camera_distance: float, rotation: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The light, the camera, the limbus center and the direction of measurement of Barry et al. (1997), eye-local.
 
     The eye turns by ``rotation`` degrees about the pivot. Here the light and the camera turn the other way about it,
-    which places them the same relative to the eye. The image is projected through the camera onto the plane
-    through the limbus center that is perpendicular to the line from the camera to the limbus center. The limbus
-    center lies on the corneal axis, sqrt(r^2 - (l/2)^2) in front of the center of curvature of the cornea, where r
-    is the corneal radius and l the limbus diameter (Barry et al., 1997, Fig. 4). The position is measured along the
-    plane toward the side to which a positive rotation turns the front of the eye.
+    which places them the same relative to the eye. The limbus center lies on the corneal axis, sqrt(r^2 - (l/2)^2)
+    in front of the center of curvature of the cornea, where r is the corneal radius and l the limbus diameter
+    (Barry et al., 1997, Fig. 4). Positions are measured on the plane through the limbus center that is
+    perpendicular to the line from the camera to the limbus center, toward the side to which a positive rotation
+    turns the front of the eye. The last array is that direction, of length 1.
     """
     apex_z = eye.cornea.apex_position.z
     in_front_of_center = np.sqrt(LE_GRAND_CORNEA_FRONT_RADIUS**2 - (BARRY_LIMBUS_DIAMETER / 2) ** 2)
     limbus_center = np.array([0.0, 0.0, apex_z + LE_GRAND_CORNEA_FRONT_RADIUS - in_front_of_center])
     light = turned_about_pivot(eye, np.array([0.0, 0.0, apex_z - light_distance]), -rotation)
     camera = turned_about_pivot(eye, np.array([0.0, 0.0, apex_z - camera_distance]), -rotation)
+    along_turn = np.cross([0.0, 1.0, 0.0], camera - limbus_center)
+    return light, camera, limbus_center, along_turn / np.linalg.norm(along_turn)
+
+
+def limbal_position(eye: Eye, light_distance: float, camera_distance: float, rotation: float, image: int) -> float:
+    """Position in mm of a Purkinje image relative to the limbus center of a turned eye, as Barry et al. (1997) give it.
+
+    The image is projected through the camera onto the plane of ``barry_setup``.
+    """
+    light, camera, limbus_center, along_turn = barry_setup(eye, light_distance, camera_distance, rotation)
     light_world, camera_world = to_world(eye, np.array([light, camera]))
     points, found = find_purkinje_images(eye, light_world[None, :], camera_world, image)
     assert found[0]
@@ -339,8 +422,35 @@ def limbal_position(eye: Eye, light_distance: float, camera_distance: float, rot
     toward_camera = (camera - limbus_center) / np.linalg.norm(camera - limbus_center)
     scale = ((limbus_center - camera) @ toward_camera) / ((point - camera) @ toward_camera)
     on_plane = camera + scale * (point - camera)
-    along_turn = np.cross([0.0, 1.0, 0.0], toward_camera)
-    return float((on_plane - limbus_center) @ (along_turn / np.linalg.norm(along_turn)))
+    return float((on_plane - limbus_center) @ along_turn)
+
+
+def limbal_position_in_camera_image(eye: Eye, rotation: float, image: int) -> float:
+    """The position of ``limbal_position`` in the setup of Table 2, measured in the image that ``take_image`` gives.
+
+    A pinhole camera aimed at the limbus center images the plane of ``barry_setup`` at the scale f/D, where f is its
+    focal length in pixels and D its distance to the limbus center. The position in pixels times D/f is therefore
+    the position on that plane.
+    """
+    light, camera, limbus_center, along_turn = barry_setup(
+        eye, TABLE_2_LIGHT_DISTANCE, TABLE_2_CAMERA_DISTANCE, rotation
+    )
+    light_world, camera_world, center_world, along_world = to_world(
+        eye, np.array([light, camera, limbus_center, limbus_center + along_turn])
+    )
+    camera_model = Camera()
+    camera_model.position = Position3D(*camera_world)
+    camera_model.point_at(Position3D(*center_world))
+    picture = camera_model.take_image(
+        eye, [Light(position=Position3D(*light_world))], purkinje_images=() if image == 1 else (image,)
+    )
+    seen = picture.corneal_reflections[0] if image == 1 else picture.purkinje_reflections[image][0]
+    assert seen is not None
+    center_px = camera_model.project(Position3D(*center_world)).image_points[:2, 0]
+    along_px = camera_model.project(Position3D(*along_world)).image_points[:2, 0] - center_px
+    offset_px = np.array([seen.x, seen.y]) - center_px
+    distance = np.linalg.norm(camera_world - center_world)
+    return float(offset_px @ along_px / np.linalg.norm(along_px) * distance / camera_model.camera_matrix.focal_length)
 
 
 def test_shifts_of_the_images_with_eye_rotation_agree_with_table_2_of_barry_et_al_1997() -> None:
@@ -356,6 +466,16 @@ def test_shifts_of_the_images_with_eye_rotation_agree_with_table_2_of_barry_et_a
             limbal_position(eye, TABLE_2_LIGHT_DISTANCE, TABLE_2_CAMERA_DISTANCE, rotation, image)
             for rotation in TABLE_2_ROTATIONS
         ]
+        slope = np.polyfit(TABLE_2_ROTATIONS, positions, 1)[0]
+        assert abs(slope) == pytest.approx(printed, abs=PRINTED_TO_FIVE_DECIMALS)
+
+
+def test_camera_image_shows_the_shifts_of_table_2_of_barry_et_al_1997() -> None:
+    """In the image of a camera, P1, P3 and P4 shift with eye rotation by the coefficients of Barry et al. (1997)."""
+    eye = le_grand_eye()
+    eye.set_pupil_diameter(BARRY_PUPIL_DIAMETER)
+    for image, printed in TABLE_2_SHIFTS.items():
+        positions = [limbal_position_in_camera_image(eye, rotation, image) for rotation in TABLE_2_ROTATIONS]
         slope = np.polyfit(TABLE_2_ROTATIONS, positions, 1)[0]
         assert abs(slope) == pytest.approx(printed, abs=PRINTED_TO_FIVE_DECIMALS)
 

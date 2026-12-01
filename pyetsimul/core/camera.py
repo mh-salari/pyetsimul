@@ -15,6 +15,7 @@ from pyetsimul.log import debug, info, table
 from ..camera_noise import GlintNoiseConfig, apply_glint_noise
 from ..optics.glint_size import compute_glint_diameter
 from ..optics.pupil_imaging import get_pupil_image
+from ..optics.purkinje import find_purkinje_images
 from ..optics.reflections import find_corneal_reflection
 from ..types import (
     CameraImage,
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
 # Rows map a world-frame offset (x = right, y = depth away from the screen, z = up) into the reference
 # frame the FickRotation projection uses (x = right, y = up, z = forward).
 _REFERENCE_AXES = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])
+# The Purkinje images that take_image finds besides the glint, which is P1.
+_CAMERA_PURKINJE_IMAGES = (2, 3, 4)
 
 
 def _fick_rotation_angles(camera_position: np.ndarray, target: np.ndarray) -> list[float]:
@@ -579,6 +582,7 @@ class Camera:
         lights: list[Light] | None = None,
         use_refraction: bool = True,
         center_method: str = "ellipse",
+        purkinje_images: tuple[int, ...] = (),
     ) -> CameraImage:
         """Computes the image of an eye seen by a camera.
 
@@ -591,11 +595,23 @@ class Camera:
             use_refraction: Whether to use refraction model for pupil (default True)
             center_method: Method to use for pupil center detection (default "ellipse")
                           Options: "ellipse", "convex_hull", "center_of_mass"
+            purkinje_images: Purkinje images 2, 3 or 4 to find besides the glint, which is P1. Each is found as
+                ``find_purkinje_images`` finds it, so the iris, the limbus and the eyelid can hide it. Glint noise
+                and glint size apply to P1 only.
 
         Returns:
-            CameraImage object containing corneal reflections, pupil boundary, and pupil center
+            CameraImage object containing corneal reflections, Purkinje images, pupil boundary, and pupil center
+
+        Raises:
+            ValueError: If ``purkinje_images`` holds a number other than 2, 3 or 4, or is given without lights.
 
         """
+        if not set(purkinje_images) <= set(_CAMERA_PURKINJE_IMAGES):
+            raise ValueError(
+                f"purkinje_images takes 2, 3 or 4, got {purkinje_images!r}. P1 is the glint in corneal_reflections."
+            )
+        if purkinje_images and lights is None:
+            raise ValueError("purkinje_images needs lights.")
         # Find the corneal reflections for each light (if lights provided)
         corneal_reflections: list[Point2D | None] = []
         glint_sizes_px: list[float | None] = []
@@ -641,6 +657,9 @@ class Camera:
                             glint_sizes_px.append(None)
 
         pupil = get_pupil_image(eye, self, use_refraction=use_refraction, center_method=center_method)
+        purkinje_reflections = {}
+        if lights is not None:
+            purkinje_reflections = {image: self._image_of_purkinje(eye, lights, image) for image in purkinje_images}
 
         return CameraImage(
             corneal_reflections=corneal_reflections,
@@ -648,7 +667,22 @@ class Camera:
             pupil_center=pupil.center,
             resolution=self.camera_matrix.resolution,
             glint_sizes_px=glint_sizes_px if has_any_glint_size else None,
+            purkinje_reflections=purkinje_reflections,
         )
+
+    def _image_of_purkinje(self, eye: "Eye", lights: list[Light], image: int) -> list[Point2D | None]:
+        """Pixel position of Purkinje image 2, 3 or 4 of each light, or None where the camera does not see it."""
+        light_positions = np.array([[light.position.x, light.position.y, light.position.z] for light in lights])
+        camera_position = np.array([self.position.x, self.position.y, self.position.z])
+        points, found = find_purkinje_images(eye, light_positions, camera_position, image)
+        positions: list[Point2D | None] = []
+        for point, seen in zip(points, found, strict=True):
+            image_points = self.project(Position3D(*point)).image_points if seen else None
+            if image_points is None or np.any(np.isnan(image_points)):
+                positions.append(None)
+            else:
+                positions.append(Point2D(x=float(image_points[0, 0]), y=float(image_points[1, 0])))
+        return positions
 
     def __str__(self) -> str:
         """Basic string representation of the camera."""
